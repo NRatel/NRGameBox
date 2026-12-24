@@ -1,0 +1,1007 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>抽丝</title>
+<link rel="icon" href="data:,">
+
+<script>
+/**
+ * Muse Platform Bridge — auto-injected into game index.html
+ * Features: screenshot capture, video recording, tuning config relay,
+ *           tuning debug buttons and live monitors
+ * Uses direct canvas capture for maximum quality and reliability.
+ * Passive only — responds to postMessage, never runs proactively
+ */
+(function() {
+  if (window.__museBridgeInjected) return;
+  window.__museBridgeInjected = true;
+
+  // #region muse-save-key-suffix
+  // ── localStorage key namespacing ────────────────────────────
+  // Previews and published builds share one browser origin, so two games both
+  // storing under `save1` overwrite each other. The platform derives a
+  // per-project discriminator from MUSE_PROJECT_ID and injects it as
+  // window.__museProjectKeySuffix; every key the game touches then becomes
+  // `<key>_<suffix>` in the real store — transparently, in both directions.
+  //
+  // The suffix is read lazily on every operation, never captured here: the dev
+  // preview re-injects the tag on each HTML response and that <script> can land
+  // after this one. An absent or empty suffix is an exact pass-through.
+  (function() {
+    var store;
+    try { store = window.localStorage; } catch (e) { return; }  // sandboxed iframe / storage disabled
+    if (!store || typeof Proxy === 'undefined' || typeof window.Storage === 'undefined') return;
+
+    // Captured up front so a game that monkey-patches Storage.prototype later
+    // (or our own fallback below) can never make these recurse.
+    var SP = window.Storage.prototype;
+    var origGet = SP.getItem, origSet = SP.setItem, origDel = SP.removeItem;
+    var origClear = SP.clear, origKey = SP.key;
+    var origLength = Object.getOwnPropertyDescriptor(SP, 'length').get;
+    var hasOwn = Object.prototype.hasOwnProperty;
+
+    function suffix() {
+      var s = window.__museProjectKeySuffix;
+      return (typeof s === 'string' && s) ? '_' + s : '';
+    }
+    function enc(key, sfx) { return String(key) + sfx; }
+    function dec(raw, sfx) { return raw.slice(0, raw.length - sfx.length); }
+
+    // Real keys owned by `sfx`, in store order. Callers guarantee sfx !== ''.
+    function ownRaw(sfx) {
+      var out = [], n = origLength.call(store);
+      for (var i = 0; i < n; i++) {
+        var k = origKey.call(store, i);
+        if (k !== null && k.length > sfx.length && k.slice(-sfx.length) === sfx) out.push(k);
+      }
+      return out;
+    }
+
+    var METHODS = { getItem: 1, setItem: 1, removeItem: 1, clear: 1, key: 1 };
+    // Storage operations are brand-checked: calling them with `this === proxy`
+    // throws "Illegal invocation", so every method handed out is bound to the
+    // real store. Same reason no Reflect call below passes a receiver.
+    var passthrough = {
+      getItem: origGet.bind(store), setItem: origSet.bind(store), removeItem: origDel.bind(store),
+      clear: origClear.bind(store), key: origKey.bind(store)
+    };
+    // Memoized per suffix so `ls.setItem === ls.setItem` stays true.
+    var nsCache = { sfx: null, api: null };
+    function nsApi(sfx) {
+      if (nsCache.sfx === sfx) return nsCache.api;
+      var api = {
+        getItem: function(k) { return origGet.call(store, enc(k, sfx)); },
+        // QuotaExceededError deliberately propagates to the game.
+        setItem: function(k, v) { return origSet.call(store, enc(k, sfx), v); },
+        removeItem: function(k) { return origDel.call(store, enc(k, sfx)); },
+        clear: function() {
+          var raw = ownRaw(sfx);
+          for (var i = 0; i < raw.length; i++) origDel.call(store, raw[i]);
+        },
+        key: function(i) {
+          var keys = ownRaw(sfx);
+          i = Math.trunc(Number(i)) || 0;
+          return (i >= 0 && i < keys.length) ? dec(keys[i], sfx) : null;
+        }
+      };
+      nsCache = { sfx: sfx, api: api };
+      return api;
+    }
+    function rebind(v) { return typeof v === 'function' ? v.bind(store) : v; }
+
+    var proxy = new Proxy(store, {
+      get: function(target, prop) {
+        if (typeof prop === 'symbol') return Reflect.get(target, prop);
+        var sfx = suffix();
+        if (METHODS[prop] === 1) return sfx ? nsApi(sfx)[prop] : passthrough[prop];
+        if (!sfx) return rebind(Reflect.get(target, prop));
+        if (prop === 'length') return ownRaw(sfx).length;
+        var raw = enc(prop, sfx);
+        if (hasOwn.call(target, raw)) return target[raw];
+        // Not one of our keys — resolve on the prototype chain only, so an
+        // unsuffixed leftover key never leaks into the namespaced view.
+        var proto = Object.getPrototypeOf(target);
+        if (!proto) return undefined;
+        try { return rebind(Reflect.get(proto, prop)); } catch (e) { return undefined; }
+      },
+      set: function(target, prop, value) {
+        if (typeof prop === 'symbol') { target[prop] = value; return true; }
+        var sfx = suffix();
+        // Plain assignment, not Reflect.set(..., receiver): forwarding the
+        // proxy as receiver re-enters the traps.
+        target[sfx ? enc(prop, sfx) : prop] = value;
+        return true;
+      },
+      has: function(target, prop) {
+        if (typeof prop === 'symbol') return Reflect.has(target, prop);
+        var sfx = suffix();
+        if (!sfx) return Reflect.has(target, prop);
+        if (hasOwn.call(target, enc(prop, sfx))) return true;
+        if (METHODS[prop] === 1 || prop === 'length') return true;
+        var proto = Object.getPrototypeOf(target);
+        return proto ? Reflect.has(proto, prop) : false;
+      },
+      deleteProperty: function(target, prop) {
+        if (typeof prop === 'symbol') { delete target[prop]; return true; }
+        var sfx = suffix();
+        delete target[sfx ? enc(prop, sfx) : prop];
+        return true;
+      },
+      ownKeys: function(target) {
+        var sfx = suffix();
+        if (!sfx) return Reflect.ownKeys(target);
+        var raw = ownRaw(sfx), out = [];
+        for (var i = 0; i < raw.length; i++) out.push(dec(raw[i], sfx));
+        return out;
+      },
+      getOwnPropertyDescriptor: function(target, prop) {
+        if (typeof prop === 'symbol') return Reflect.getOwnPropertyDescriptor(target, prop);
+        var sfx = suffix();
+        var d = Reflect.getOwnPropertyDescriptor(target, sfx ? enc(prop, sfx) : prop);
+        if (!d) return undefined;
+        // Reporting a name the target does not literally own is only legal
+        // with a configurable descriptor on an extensible target. Storage is
+        // extensible and its named properties are configurable, so this holds.
+        d.configurable = true;
+        return d;
+      },
+      defineProperty: function(target, prop, desc) {
+        if (typeof prop === 'symbol') return Reflect.defineProperty(target, prop, desc);
+        // A non-configurable define on a name the target does not own would
+        // violate the proxy invariant — refuse rather than throw.
+        if (desc && desc.configurable === false) return false;
+        var sfx = suffix();
+        return Reflect.defineProperty(target, sfx ? enc(prop, sfx) : prop, desc);
+      }
+    });
+
+    // `localStorage` is an own configurable accessor on window in Chromium,
+    // Gecko and WebKit, so it can be replaced with a data property.
+    var installed = false;
+    try {
+      Object.defineProperty(window, 'localStorage', {
+        value: proxy, writable: false, enumerable: true, configurable: true
+      });
+      installed = window.localStorage === proxy;
+    } catch (e) { installed = false; }
+    if (installed) return;
+
+    // Fallback for engines where the global is not redefinable: patch the
+    // Storage operations and brand-check `this` so sessionStorage is left
+    // alone. Direct property access and enumeration cannot be covered here.
+    SP.getItem = function(k) { var s = (this === store) && suffix(); return origGet.call(this, s ? enc(k, s) : k); };
+    SP.setItem = function(k, v) { var s = (this === store) && suffix(); return origSet.call(this, s ? enc(k, s) : k, v); };
+    SP.removeItem = function(k) { var s = (this === store) && suffix(); return origDel.call(this, s ? enc(k, s) : k); };
+    SP.clear = function() {
+      var s = (this === store) && suffix();
+      if (!s) return origClear.call(this);
+      nsApi(s).clear();
+    };
+    SP.key = function(i) { var s = (this === store) && suffix(); return s ? nsApi(s).key(i) : origKey.call(this, i); };
+    Object.defineProperty(SP, 'length', {
+      configurable: true, enumerable: false,
+      get: function() { var s = (this === store) && suffix(); return s ? ownRaw(s).length : origLength.call(this); }
+    });
+  })();
+  // #endregion muse-save-key-suffix
+
+  // #region muse-broadcast-channel-suffix
+  // ── BroadcastChannel namespacing ────────────────────────────
+  // Same shared-origin problem as localStorage: a remix copies the original's
+  // code verbatim, so both projects open `new BroadcastChannel('x')` and every
+  // open preview of either one receives the other's messages. The real channel
+  // becomes `<name>_<suffix>`; `channel.name` still reports what the game asked
+  // for. The suffix is read at construction, which runs after the tag is in
+  // place; an absent or empty suffix is an exact pass-through.
+  (function() {
+    var Orig = window.BroadcastChannel;
+    if (typeof Orig !== 'function') return;
+
+    function suffix() {
+      var s = window.__museProjectKeySuffix;
+      return (typeof s === 'string' && s) ? '_' + s : '';
+    }
+
+    function MuseBroadcastChannel(name) {
+      var asked = String(name);
+      var sfx = suffix();
+      var channel = new Orig(asked + sfx);
+      if (sfx) Object.defineProperty(channel, 'name', { value: asked, enumerable: true });
+      return channel;
+    }
+    // Shared prototype keeps `channel instanceof BroadcastChannel` true.
+    MuseBroadcastChannel.prototype = Orig.prototype;
+    window.BroadcastChannel = MuseBroadcastChannel;
+  })();
+  // #endregion muse-broadcast-channel-suffix
+
+  // ── Center game canvas in viewport (canvas games only) ────
+  // Applied only when <body> is canvas-dominated: a bare <canvas>, or a
+  // single wrapper holding a canvas and almost nothing else. DOM-layout
+  // games must keep the browser default: body{display:flex} turns the game
+  // root into a shrink-to-fit flex item, collapsing every percentage width
+  // that resolves against it. Canvases are usually created by the game
+  // script after DOM ready, so watch mutations briefly before settling.
+  // False negatives (canvas game left uncentered) are acceptable; false
+  // positives (DOM game centered) are not — bias detection accordingly.
+  (function() {
+    var applied = false;
+    function apply() {
+      if (applied) return;
+      applied = true;
+      var s = document.createElement('style');
+      s.textContent = 'html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000}body{display:flex;align-items:center;justify-content:center}';
+      var head = document.head || document.documentElement;
+      // start of <head> so game-specific CSS can override
+      head.insertBefore(s, head.firstChild);
+    }
+    var NON_CONTENT = { SCRIPT: 1, STYLE: 1, LINK: 1, META: 1, TEMPLATE: 1 };
+    function isCanvasPage() {
+      if (!document.body) return false;
+      var kids = Array.prototype.filter.call(document.body.children, function(c) {
+        return !NON_CONTENT[c.tagName];
+      });
+      if (kids.length !== 1) return false;
+      var root = kids[0];
+      if (root.tagName === 'CANVAS') return true;
+      if (!root.getElementsByTagName('canvas').length) return false;
+      var nonCanvas = Array.prototype.filter.call(root.querySelectorAll('*'), function(el) {
+        return el.tagName !== 'CANVAS' && !NON_CONTENT[el.tagName];
+      });
+      return nonCanvas.length <= 3;
+    }
+    function check() {
+      if (!applied && isCanvasPage()) apply();
+      return applied;
+    }
+    function watch() {
+      if (check() || typeof MutationObserver === 'undefined') return;
+      var mo = new MutationObserver(function() { if (check()) mo.disconnect(); });
+      mo.observe(document.body, { childList: true, subtree: true });
+      setTimeout(function() { mo.disconnect(); }, 10000);
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', watch);
+    } else {
+      watch();
+    }
+  })();
+
+  // ── Force preserveDrawingBuffer for WebGL canvases ─────────
+  // Without this, canvas.toDataURL() returns blank between frames.
+  var _origGetContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function(type, attrs) {
+    if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+      attrs = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+    }
+    return _origGetContext.call(this, type, attrs);
+  };
+
+  // ── Asset Path Rewriter ─────────────────────────────────────
+  // Re-prefix root-absolute asset URLs (a leading slash followed by an asset
+  // root such as assets or audio) with the current game-proxy base so games
+  // written with traditional leading-slash strings work behind the dev
+  // preview reverse proxy.
+  //
+  // Keep comments in this file free of quoted leading-slash asset paths:
+  // this script is written into the game's index.html, and the qa skill's
+  // static scan reports such text there as a broken asset reference.
+  //
+  // Done at runtime via API monkey-patching — much safer than server-side
+  // regex over JS bodies which would corrupt third-party libs that use
+  // similar-shaped string literals for non-URL purposes (source-map paths,
+  // sentinel data, etc).
+  //
+  // The asset root whitelist mirrors
+  // muse_shed.server.api.game_preview._PROXY_REWRITE_ROOTS — if you add a
+  // new asset root there, mirror it here or runtime requests will 404.
+  (function() {
+    function configuredProxyBase() {
+      var cfg = window.__musePreview || {};
+      return typeof cfg.proxyBase === 'string' ? cfg.proxyBase.replace(/\/$/, '') : '';
+    }
+
+    function detectProxyBase() {
+      var configured = configuredProxyBase();
+      if (configured) return configured;
+      var path = location.pathname;
+      var gpIdx = path.indexOf('/game-proxy/');
+      if (gpIdx !== -1) return path.substring(0, gpIdx) + '/game-proxy';
+      var previewMatch = path.match(/^(.*\/preview\/[^/]+)(?:\/|$)/);
+      return previewMatch ? previewMatch[1] : '';
+    }
+
+    var base = detectProxyBase();
+    if (!base) return;
+    var ROOTS = ['assets','audio','data','fonts','images','img','levels',
+                 'maps','music','sfx','sounds','sprites','textures','ui','videos'];
+    var ASSET_RE = new RegExp('^/(?:' + ROOTS.join('|') + ')(/|$)');
+
+    function rewrite(url) {
+      if (typeof url !== 'string') return url;
+      if (!ASSET_RE.test(url)) return url;
+      if (url === base || url.indexOf(base + '/') === 0) return url;
+      return base + url;
+    }
+
+    // fetch()
+    if (typeof window.fetch === 'function') {
+      var origFetch = window.fetch.bind(window);
+      window.fetch = function(input, init) {
+        try {
+          if (typeof input === 'string') {
+            input = rewrite(input);
+          } else if (input && typeof input.url === 'string') {
+            var rewritten = rewrite(input.url);
+            if (rewritten !== input.url) input = new Request(rewritten, input);
+          }
+        } catch (e) { /* fall through with original input */ }
+        return origFetch(input, init);
+      };
+    }
+
+    // XMLHttpRequest.open()
+    var origXHROpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function(method, url) {
+      var rest = Array.prototype.slice.call(arguments, 2);
+      try { url = rewrite(url); } catch (e) {}
+      return origXHROpen.apply(this, [method, url].concat(rest));
+    };
+
+    // .src setter on Image / Audio / Video / Source elements.
+    function patchSrcSetter(proto) {
+      if (!proto) return;
+      var desc = Object.getOwnPropertyDescriptor(proto, 'src');
+      if (!desc || typeof desc.set !== 'function' || !desc.configurable) return;
+      var origSet = desc.set;
+      Object.defineProperty(proto, 'src', {
+        configurable: true,
+        enumerable: desc.enumerable,
+        get: desc.get,
+        set: function(v) {
+          try { v = rewrite(v); } catch (e) {}
+          return origSet.call(this, v);
+        },
+      });
+    }
+    patchSrcSetter(window.HTMLImageElement && HTMLImageElement.prototype);
+    patchSrcSetter(window.HTMLMediaElement && HTMLMediaElement.prototype);
+    patchSrcSetter(window.HTMLSourceElement && HTMLSourceElement.prototype);
+
+    // setAttribute('src'|'href') — some libs go through this rather than .src.
+    var origSetAttr = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function(name, value) {
+      if ((name === 'src' || name === 'href') && typeof value === 'string') {
+        try { value = rewrite(value); } catch (e) {}
+      }
+      return origSetAttr.call(this, name, value);
+    };
+  })();
+
+  function getCanvas() {
+    return document.querySelector('canvas');
+  }
+
+  // ── DOM Snapshot ────────────────────────────────────────────
+  // Games draw the scene on <canvas> but render HUD/UI as DOM, so direct
+  // canvas capture always misses the UI layer. Rasterize the live DOM
+  // instead: clone the tree with computed styles inlined, convert
+  // images / canvases / CSS background urls to data URLs (foreignObject
+  // rendering never loads external resources, and data URLs keep the
+  // output canvas untainted), then draw the SVG onto a canvas. Canvases
+  // are embedded as rasterized <img>, so the snapshot covers canvas-only,
+  // DOM-only and hybrid pages alike.
+  var snapshotDom = (function() {
+    var dataUrlCache = {};
+
+    function inlineUrl(url, done) {
+      if (dataUrlCache[url] !== undefined) { done(dataUrlCache[url]); return; }
+      try {
+        fetch(url).then(function(resp) {
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          return resp.blob();
+        }).then(function(blob) {
+          var reader = new FileReader();
+          reader.onload = function() { dataUrlCache[url] = reader.result; done(reader.result); };
+          reader.onerror = function() { dataUrlCache[url] = null; done(null); };
+          reader.readAsDataURL(blob);
+        }).catch(function() { dataUrlCache[url] = null; done(null); });
+      } catch (e) { done(null); }
+    }
+
+    var CSS_URL_RE = /url\((['"]?)([^'")]+)\1\)/g;
+
+    // Computed styles resolve url() against the page, so background images
+    // reference external URLs — swap each for a data URL, then rewrite the
+    // style attribute once all fetches settle.
+    function inlineStyleUrls(dst, styleText, pending) {
+      var urls = [];
+      var m;
+      CSS_URL_RE.lastIndex = 0;
+      while ((m = CSS_URL_RE.exec(styleText)) !== null) {
+        if (m[2].indexOf('data:') !== 0 && urls.indexOf(m[2]) === -1) urls.push(m[2]);
+      }
+      if (!urls.length) return;
+      pending.push(function(done) {
+        var left = urls.length;
+        var resolved = {};
+        for (var i = 0; i < urls.length; i++) {
+          (function(u) {
+            inlineUrl(u, function(dataUrl) {
+              resolved[u] = dataUrl;
+              if (--left === 0) {
+                var next = styleText.replace(CSS_URL_RE, function(full, q, u2) {
+                  if (u2.indexOf('data:') === 0) return full;
+                  return resolved[u2] ? 'url("' + resolved[u2] + '")' : 'none';
+                });
+                dst.setAttribute('style', next);
+                done();
+              }
+            });
+          })(urls[i]);
+        }
+      });
+    }
+
+    var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, LINK: 1, META: 1, NOSCRIPT: 1, TEMPLATE: 1, IFRAME: 1 };
+
+    function cloneTree(src, pending) {
+      if (src.nodeType === 3) return document.createTextNode(src.nodeValue);
+      if (src.nodeType !== 1) return null;
+      var tag = src.tagName;
+      if (SKIP_TAGS[tag]) return null;
+      var cs = window.getComputedStyle(src);
+      if (cs.display === 'none') return null;
+
+      var dst = null;
+      var cloneChildren = true;
+
+      if (tag === 'CANVAS') {
+        cloneChildren = false;
+        try {
+          dst = document.createElement('img');
+          dst.setAttribute('src', src.toDataURL('image/png'));
+        } catch (e) { dst = document.createElement('div'); }
+      } else if (tag === 'VIDEO') {
+        cloneChildren = false;
+        dst = document.createElement('div');
+        try {
+          if (src.videoWidth && src.videoHeight) {
+            var vc = document.createElement('canvas');
+            vc.width = src.videoWidth;
+            vc.height = src.videoHeight;
+            vc.getContext('2d').drawImage(src, 0, 0);
+            dst = document.createElement('img');
+            dst.setAttribute('src', vc.toDataURL('image/png'));
+          }
+        } catch (e) {}
+      } else if (tag === 'IMG') {
+        cloneChildren = false;
+        dst = document.createElement('img');
+        var srcUrl = src.currentSrc || src.src || '';
+        if (srcUrl.indexOf('data:') === 0) {
+          dst.setAttribute('src', srcUrl);
+        } else if (srcUrl) {
+          (function(imgDst, u) {
+            pending.push(function(done) {
+              inlineUrl(u, function(dataUrl) {
+                if (dataUrl) imgDst.setAttribute('src', dataUrl);
+                done();
+              });
+            });
+          })(dst, srcUrl);
+        }
+      } else if (tag === 'BODY') {
+        // <body> outside a document doesn't lay out inside foreignObject —
+        // stand in a <div> carrying body's computed style.
+        dst = document.createElement('div');
+      } else {
+        dst = src.cloneNode(false);
+        dst.removeAttribute('srcset');
+      }
+
+      var styleText = '';
+      for (var i = 0; i < cs.length; i++) {
+        var prop = cs[i];
+        styleText += prop + ':' + cs.getPropertyValue(prop) + ';';
+      }
+      dst.setAttribute('style', styleText);
+      inlineStyleUrls(dst, styleText, pending);
+
+      if (tag === 'INPUT') {
+        try { dst.setAttribute('value', src.value); } catch (e) {}
+      } else if (tag === 'TEXTAREA') {
+        cloneChildren = false;
+        dst.textContent = src.value;
+      }
+
+      if (cloneChildren) {
+        for (var child = src.firstChild; child; child = child.nextSibling) {
+          var c = cloneTree(child, pending);
+          if (c) dst.appendChild(c);
+        }
+      }
+      return dst;
+    }
+
+    return function(onCanvas, onError) {
+      try {
+        var W = Math.max(1, window.innerWidth);
+        var H = Math.max(1, window.innerHeight);
+        var pending = [];
+        var root = cloneTree(document.body, pending);
+        if (!root) { onError(new Error('页面内容为空，无法截图')); return; }
+
+        var finished = false;
+        function finalize() {
+          if (finished) return;
+          finished = true;
+          try {
+            var xml = new XMLSerializer().serializeToString(root);
+            var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '">' +
+              '<foreignObject x="0" y="0" width="100%" height="100%">' + xml + '</foreignObject></svg>';
+            var img = new Image();
+            img.onload = function() {
+              try {
+                var dpr = Math.min(window.devicePixelRatio || 1, 2);
+                var canvas = document.createElement('canvas');
+                canvas.width = Math.round(W * dpr);
+                canvas.height = Math.round(H * dpr);
+                var ctx = canvas.getContext('2d');
+                // JPEG export has no alpha — pre-fill the page background.
+                var bg = window.getComputedStyle(document.documentElement).backgroundColor;
+                ctx.fillStyle = (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') ? bg : '#000';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.scale(dpr, dpr);
+                ctx.drawImage(img, 0, 0, W, H);
+                onCanvas(canvas);
+              } catch (e) { onError(e); }
+            };
+            img.onerror = function() { onError(new Error('DOM 快照渲染失败')); };
+            img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+          } catch (e) { onError(e); }
+        }
+
+        // A stuck asset fetch shouldn't hang the shot — render what we have.
+        var guard = setTimeout(finalize, 2500);
+        var remaining = pending.length;
+        if (!remaining) { clearTimeout(guard); finalize(); return; }
+        function step() { if (--remaining === 0) { clearTimeout(guard); finalize(); } }
+        for (var i = 0; i < pending.length; i++) {
+          try { pending[i](step); } catch (e) { step(); }
+        }
+      } catch (e) { onError(e); }
+    };
+  })();
+
+  // ── Screenshot ──────────────────────────────────────────────
+  window.addEventListener('message', function(event) {
+    if (event.data?.type !== 'screenshot-request') return;
+
+    // Capture inside rAF to ensure the canvas has a fresh frame
+    requestAnimationFrame(function() {
+      function respond(canvas) {
+        window.parent.postMessage({
+          type: 'screenshot-response', success: true,
+          imageData: canvas.toDataURL('image/png')
+        }, '*');
+      }
+      function fail(message) {
+        window.parent.postMessage({
+          type: 'screenshot-response', success: false, error: message
+        }, '*');
+      }
+      // DOM snapshot first — canvas games render UI as DOM too, direct
+      // canvas capture would drop it. Fall back to the bare canvas
+      // (scene without UI) only when the snapshot itself fails.
+      snapshotDom(respond, function(snapErr) {
+        try {
+          var canvas = getCanvas();
+          if (!canvas) {
+            fail(snapErr && snapErr.message ? snapErr.message : 'DOM snapshot failed');
+            return;
+          }
+          respond(canvas);
+        } catch(e) {
+          fail(e.message);
+        }
+      });
+    });
+  });
+
+  // ── Console Capture ──────────────────────────────────────────
+  // Intercept console.{log,info,warn,error,debug} and POST batches
+  // through the game-proxy path for AI agent debugging.
+  (function() {
+    var LEVELS = ['log', 'info', 'warn', 'error', 'debug'];
+    var originals = {};
+    var queue = [];
+    var flushTimer = null;
+    var FLUSH_MS = 500;
+    var MAX_MSG = 2000;
+    var MAX_QUEUE = 200;
+
+    function detectConsoleUrl() {
+      var cfg = window.__musePreview || {};
+      if (typeof cfg.consoleUrl === 'string' && cfg.consoleUrl) return cfg.consoleUrl;
+      var configured = typeof cfg.proxyBase === 'string' ? cfg.proxyBase.replace(/\/$/, '') : '';
+      if (configured) {
+        return configured.indexOf('/game-proxy') !== -1
+          ? configured + '/__console'
+          : configured + '/_muse/console';
+      }
+      var path = window.location.pathname;
+      var gpIdx = path.indexOf('/game-proxy/');
+      if (gpIdx !== -1) return path.substring(0, gpIdx) + '/game-proxy/__console';
+      var previewMatch = path.match(/^(.*\/preview\/[^/]+)(?:\/|$)/);
+      return previewMatch ? previewMatch[1] + '/_muse/console' : '/_muse/console';
+    }
+
+    var consoleUrl = detectConsoleUrl();
+
+    function stringify(args) {
+      var parts = [];
+      for (var i = 0; i < args.length; i++) {
+        var a = args[i];
+        if (a === null) { parts.push('null'); continue; }
+        if (a === undefined) { parts.push('undefined'); continue; }
+        if (typeof a === 'string') { parts.push(a); continue; }
+        if (a instanceof Error) { parts.push(a.stack || a.message || String(a)); continue; }
+        try { parts.push(JSON.stringify(a)); } catch(e) { parts.push(String(a)); }
+      }
+      var msg = parts.join(' ');
+      return msg.length > MAX_MSG ? msg.slice(0, MAX_MSG) + '...' : msg;
+    }
+
+    function flush() {
+      flushTimer = null;
+      if (!queue.length) return;
+      var batch = queue.splice(0);
+      try {
+        var blob = new Blob([JSON.stringify(batch)], { type: 'application/json' });
+        navigator.sendBeacon(consoleUrl, blob);
+      } catch(e) {
+        // fetch fallback
+        try {
+          fetch(consoleUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(batch),
+            keepalive: true
+          }).catch(function(){});
+        } catch(e2) {}
+      }
+    }
+
+    function enqueue(level, args) {
+      queue.push({ level: level, message: stringify(args) });
+      if (queue.length >= MAX_QUEUE) { flush(); return; }
+      if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_MS);
+    }
+
+    for (var i = 0; i < LEVELS.length; i++) {
+      (function(level) {
+        originals[level] = console[level];
+        console[level] = function() {
+          originals[level].apply(console, arguments);
+          enqueue(level, arguments);
+        };
+      })(LEVELS[i]);
+    }
+
+    // Capture uncaught errors
+    window.addEventListener('error', function(ev) {
+      enqueue('error', ['Uncaught: ' + (ev.message || '') + ' at ' + (ev.filename || '') + ':' + (ev.lineno || '')]);
+    });
+    window.addEventListener('unhandledrejection', function(ev) {
+      var reason = ev.reason;
+      var msg = (reason instanceof Error) ? (reason.stack || reason.message) : String(reason);
+      enqueue('error', ['Unhandled rejection: ' + msg]);
+    });
+
+    // Flush remaining logs on page unload
+    window.addEventListener('pagehide', flush);
+
+    // ── Environment snapshot ─────────────────────────────────
+    // Reports the real user's rendering environment as a `[muse-env] {json}`
+    // line through this console channel, so agents can read it back via
+    // get_console_logs and verify display bugs at the user's ACTUAL
+    // devicePixelRatio — DPR-class defects are structurally invisible at
+    // DPR=1 and enumerating scale factors misses fractional/3x screens.
+    function reportEnv(trigger) {
+      enqueue('info', ['[muse-env] ' + JSON.stringify({
+        trigger: trigger,
+        dpr: window.devicePixelRatio || 1,
+        viewport: window.innerWidth + 'x' + window.innerHeight,
+        screen: (window.screen ? screen.width + 'x' + screen.height : ''),
+        ua: navigator.userAgent
+      })]);
+    }
+    reportEnv('load');
+    var lastDpr = window.devicePixelRatio;
+    // DPR changes when the window moves across screens or browser zoom
+    // changes — both fire resize. Viewport-only changes are not re-reported
+    // to avoid spamming the channel while the preview panel is dragged.
+    window.addEventListener('resize', function() {
+      if (window.devicePixelRatio !== lastDpr) {
+        lastDpr = window.devicePixelRatio;
+        reportEnv('dpr-change');
+      }
+    });
+  })();
+
+  // ── Config Bridge ───────────────────────────────────────────
+  // Receives config updates from TuningPanel, relays to game engine
+  window.addEventListener('message', function(event) {
+    if (event.data?.type !== 'config-update') return;
+    window.__museGameConfig = event.data.config;
+    window.dispatchEvent(new CustomEvent('muse:config-updated', {
+      detail: event.data.config
+    }));
+  });
+
+  // #region muse-tuning-debug
+  // ── Tuning Debug Controls ──────────────────────────────────
+  // Buttons and monitors declared in game.config.schema.json carry no config
+  // value: the tuning panel triggers a game action or watches a live game value
+  // through these messages only. Published games run this same bridge with no
+  // panel around them, so nothing here may start work before a subscribe.
+  (function() {
+    var MONITOR_INTERVAL_MS = 250;
+    var monitorTimer = null;
+
+    function readMonitors() {
+      var monitors = window.__museMonitors;
+      if (!monitors || typeof monitors !== 'object') return null;
+      var values = {};
+      var keys = Object.keys(monitors);
+      for (var i = 0; i < keys.length; i++) {
+        var read = monitors[keys[i]];
+        if (typeof read !== 'function') continue;
+        var value;
+        // A throwing getter only drops its own key, never the bridge or the
+        // other monitors.
+        try { value = read(); } catch (e) { continue; }
+        if (typeof value === 'number' || typeof value === 'string') values[keys[i]] = value;
+      }
+      return values;
+    }
+
+    function postMonitorValues() {
+      var values = readMonitors();
+      if (values === null) return;
+      window.parent.postMessage({ type: 'muse:tuning-monitor-values', values: values }, '*');
+    }
+
+    window.addEventListener('message', function(event) {
+      var type = event.data?.type;
+      if (type === 'tuning-action') {
+        window.dispatchEvent(new CustomEvent('muse:tuning-action', {
+          detail: { key: event.data.key }
+        }));
+      } else if (type === 'tuning-monitor-subscribe') {
+        if (monitorTimer !== null) return;
+        postMonitorValues();
+        monitorTimer = setInterval(postMonitorValues, MONITOR_INTERVAL_MS);
+      } else if (type === 'tuning-monitor-unsubscribe') {
+        if (monitorTimer === null) return;
+        clearInterval(monitorTimer);
+        monitorTimer = null;
+      }
+    });
+  })();
+  // #endregion muse-tuning-debug
+
+  // ── Data Bridge ────────────────────────────────────────────
+  // Receives content editor saves from host, relays to game engine
+  window.addEventListener('message', function(event) {
+    if (event.data?.type !== 'data-update') return;
+    window.dispatchEvent(new CustomEvent('muse:data-updated', {
+      detail: { path: event.data.path, content: event.data.content }
+    }));
+  });
+
+  // ── Recording ───────────────────────────────────────────────
+  var recorder = null;
+  var chunks = [];
+
+  window.addEventListener('message', function(event) {
+    if (event.data?.type === 'recording-start') {
+      if (recorder && recorder.state === 'recording') return;
+
+      try {
+        var canvas = getCanvas();
+        if (!canvas) {
+          window.parent.postMessage({ type: 'recording-error', error: 'No canvas element found' }, '*');
+          return;
+        }
+
+        var stream = canvas.captureStream(30); // 30fps
+        chunks = [];
+
+        var mimeType = 'video/webm; codecs=vp9';
+        if (!MediaRecorder.isTypeSupported(mimeType)) mimeType = 'video/webm; codecs=vp8';
+        if (!MediaRecorder.isTypeSupported(mimeType)) mimeType = 'video/webm';
+        if (!MediaRecorder.isTypeSupported(mimeType)) mimeType = 'video/mp4';
+        if (!MediaRecorder.isTypeSupported(mimeType)) {
+          window.parent.postMessage({ type: 'recording-error', error: 'No supported recording format' }, '*');
+          return;
+        }
+
+        recorder = new MediaRecorder(stream, {
+          mimeType: mimeType,
+          videoBitsPerSecond: 2500000
+        });
+        recorder.ondataavailable = function(e) {
+          if (e.data.size > 0) chunks.push(e.data);
+        };
+        recorder.onstop = function() {
+          var blob = new Blob(chunks, { type: mimeType });
+          window.parent.postMessage({
+            type: 'recording-complete', videoBlob: blob, mimeType: mimeType
+          }, '*');
+          recorder = null;
+          chunks = [];
+        };
+        recorder.start(100);
+        window.parent.postMessage({ type: 'recording-started' }, '*');
+
+      } catch(e) {
+        window.parent.postMessage({ type: 'recording-error', error: e.message }, '*');
+      }
+    }
+
+    if (event.data?.type === 'recording-stop') {
+      if (recorder && recorder.state === 'recording') {
+        recorder.stop();
+      }
+    }
+  });
+
+  // ── Runtime Ready ──────────────────────────────────────────
+  // Notify parent that the bridge is initialized and ready to receive messages
+  window.parent.postMessage({ type: 'muse:runtime-ready' }, '*');
+
+  // ── Canvas Ready ──────────────────────────────────────────
+  // Notify parent once a <canvas> exists and has rendered its first frame.
+  // PublishDialog waits for this before attempting screenshot capture.
+  (function() {
+    function signalCanvasReady() {
+      requestAnimationFrame(function() {
+        requestAnimationFrame(function() {
+          var msg = { type: 'muse:canvas-ready' };
+          var canvas = document.querySelector('canvas');
+          if (canvas) {
+            msg.width = canvas.width;
+            msg.height = canvas.height;
+          }
+          window.parent.postMessage(msg, '*');
+        });
+      });
+    }
+
+    if (document.querySelector('canvas')) {
+      signalCanvasReady();
+      return;
+    }
+
+    var observer = new MutationObserver(function() {
+      if (document.querySelector('canvas')) {
+        observer.disconnect();
+        signalCanvasReady();
+      }
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+
+    // Fallback: signal after 15s even if no canvas appears
+    setTimeout(function() {
+      observer.disconnect();
+      window.parent.postMessage({ type: 'muse:canvas-ready' }, '*');
+    }, 15000);
+  })();
+})();
+
+</script>
+  <script type="module" crossorigin src="./assets/index-7bBFGVx2.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BORqFSkA.css">
+</head>
+<body>
+<div id="stage">
+<div id="bg"></div>
+<div id="floor" hidden></div>
+<div id="game"></div>
+<div id="ui">
+  <section id="loading" class="screen" hidden>
+    <svg class="thread" viewBox="0 0 720 1280"><g id="loadThread"></g></svg>
+    <img id="loadBall" alt="">
+  </section>
+
+  <section id="title" class="screen" hidden>
+    <svg class="thread" viewBox="0 0 720 1280"><g id="titleThread"></g></svg>
+    <img class="logo" data-src="title" alt="抽丝">
+    <img class="cast c-egg" data-src="egg" alt=""><img class="cast c-apple" data-src="apple" alt=""><img class="cast c-cat" data-src="cat_sleep" alt="">
+    <img class="cast c-ball" data-src="yarnball" alt="">
+    <button class="btn b-start" id="bStart">开始拆</button>
+    <button class="b-prog" id="bProg"><span class="rnd"><img data-src="ic_progress" alt=""></span>查看进度</button>
+    <button class="rnd b-set" id="bSet" aria-label="设置"><img data-src="ic_sound" alt=""></button>
+  </section>
+
+  <section id="map" class="screen" hidden>
+    <button class="rnd b-home" id="bHome" aria-label="回主界面"><img data-src="ic_home" alt=""></button>
+    <h2 id="mapTitle">拆除进度</h2>
+    <button class="rnd b-reset" id="bReset" aria-label="重置进度"><img data-src="ic_restart" alt=""></button>
+    <div id="mapView"><div id="mapRoll">
+      <svg class="thread" viewBox="0 0 720 1280"><path id="mapSeam"/><g id="mapThread"></g></svg>
+      <ol id="patches"></ol>
+    </div></div>
+    <p id="mapLen"></p>
+  </section>
+
+  <section id="hud" hidden>
+    <button class="rnd h-pause" id="bPause" aria-label="暂停"><img data-src="ic_pause" alt=""></button>
+    <button class="rnd h-again" id="bAgain" aria-label="重新织好"><img data-src="ic_restart" alt=""></button>
+    <div id="goals"></div>
+    <div id="tip"></div>
+    <div id="guide" hidden>
+      <svg id="gArrow" viewBox="-40 -10 160 300" width="160" height="300" aria-hidden="true"><path d="M8 48 L56 236"/><path class="in" d="M8 48 L56 236"/><path class="head" d="M22 226 L64 268 L86 212 Z"/></svg>
+      <svg id="gRing" viewBox="-130 -130 260 260" width="260" height="260" aria-hidden="true"><path d="M-40 -95 A103 103 0 1 0 60 -84"/><path class="in" d="M-40 -95 A103 103 0 1 0 60 -84"/><path class="head" d="M70 -122 L22 -96 L68 -58 Z"/></svg>
+      <img id="hand" data-src="hand" alt="">
+      <p id="gText" role="status"></p>
+    </div>
+    <div id="shout"></div>
+  </section>
+
+  <div id="result" class="veil" hidden>
+    <div class="panel">
+      <h2 id="rTitle"></h2>
+      <div id="rStars"></div>
+      <div id="rGoals"></div>
+      <p id="rLen"></p>
+      <button class="btn" id="rNext">下一关</button>
+      <div class="row"><button class="rnd" id="rAgain" aria-label="再拆一次"><img data-src="ic_restart" alt=""></button><button class="rnd" id="rMap" aria-label="回主界面"><img data-src="ic_home" alt=""></button></div>
+    </div>
+  </div>
+
+  <div id="ask" class="veil" hidden>
+    <div class="panel" role="alertdialog" aria-labelledby="askTitle">
+      <h2 id="askTitle">重置进度？</h2>
+      <p id="askText">关卡、星星和线长都会清空<br>清空后找不回来</p>
+      <button class="btn plain" id="askNo">先留着</button>
+      <button class="line danger" id="askYes">确定重置</button>
+    </div>
+  </div>
+
+  <div id="pause" class="veil" hidden>
+    <div class="panel">
+      <h2 id="pTitle">歇一会儿</h2>
+      <div class="row">
+        <button class="rnd tog" id="tMusic" aria-label="音乐"><img data-src="ic_music" alt=""></button>
+        <button class="rnd tog" id="tSfx" aria-label="音效"><img data-src="ic_sound" alt=""></button>
+      </div>
+      <button class="line" id="tCalm"></button>
+      <ul id="help"></ul>
+      <button class="btn" id="pGo">接着拆</button>
+      <button class="btn plain" id="pMap">回主界面</button>
+      <button class="line danger" id="pWipe">清空进度</button>
+    </div>
+  </div>
+</div>
+<div id="wipe"></div>
+</div>
+<script>
+(function () {
+  var st = document.getElementById('stage'), ui = document.getElementById('ui'), fl = document.getElementById('floor')
+  function fit() {
+    var s = Math.min(innerWidth / 720, innerHeight / 1280)
+    st.style.width = Math.min(innerWidth, Math.round(720 * s)) + 'px'
+    ui.style.transform = 'translate(-50%, -50%) scale(' + s + ')'
+    fl.style.top = (innerHeight / 2 + (1170 - 640) * s) + 'px'
+    fl.style.backgroundSize = 44 * s + 'px ' + 6 * s + 'px'
+  }
+  fit(); addEventListener('resize', fit)
+})()
+</script>
+</body>
+</html>

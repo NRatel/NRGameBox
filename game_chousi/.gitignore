@@ -3,6 +3,5 @@ export/
 *.import
 node_modules/
 .vite/
-dist/
 .cache/
 *.log
