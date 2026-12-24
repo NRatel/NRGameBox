@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>关卡编辑器</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: #fff; color: #1a1a1a; font: 14px/21px Inter, "Noto Sans SC", system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+button, input, select { font: 14px/21px "Noto Sans SC", Inter, system-ui, sans-serif; color: inherit; }
+button { height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: #f6f6f6; cursor: pointer; white-space: nowrap; transition: background .16s; }
+button:hover { background: #eee; } button:disabled { opacity: .5; cursor: default; }
+button.main { background: #62b1fc; color: #fff; } button.main:hover { background: #4fa3f2; }
+button.on { background: #e3edf7; } button.danger { color: #fc7557; }
+button.x { height: 30px; width: 30px; padding: 0; flex: none; }
+button:focus-visible, .lv:focus-visible { outline: 2px solid #62b1fc; outline-offset: 1px; }
+input[type=text], input[type=number], select { height: 30px; min-width: 0; width: 100%; padding: 0 8px; border: 1px solid #bbb; border-radius: 8px; background: #fff; outline: 0; user-select: text; -webkit-user-select: text; }
+input:focus, select:focus { border-color: #62b1fc; }
+input[type=checkbox] { width: 16px; height: 16px; accent-color: #62b1fc; }
+#bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 15px; border-bottom: 1px solid #e8e8e8; }
+#bar .sp { flex: 1; } #state { font-size: 12px; color: #777; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; } #state.dirty { color: #f8856b; } #state.err { color: #fc7557; }
+#pick { display: none; width: 170px; }
+#main { flex: 1; min-height: 0; display: flex; }
+#list { flex: none; width: 176px; overflow-y: auto; background: #f9f9f9; border-right: 1px solid #e8e8e8; padding: 12px 8px; }
+#list h3, #props h3 { font-size: 14px; font-weight: 500; color: #333; }
+#list h3 { padding: 10px 8px 4px; font-size: 12px; color: #777; }
+.lv { display: block; width: 100%; height: 34px; text-align: left; background: none; overflow: hidden; text-overflow: ellipsis; } .lv.on { background: #ececec; font-weight: 500; }
+#stage { flex: 1; min-width: 0; position: relative; background: #f1f1f1; overflow: hidden; }
+#frame { position: absolute; background: center / 100% 100%; box-shadow: 0 0 10px rgba(0, 0, 0, .12); overflow: hidden; }
+#game { position: absolute; inset: 0; } #game canvas { display: block; }
+#over { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: default; }
+#msg { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: 92%; padding: 7px 14px; border-radius: 10px; background: #fff; box-shadow: 0 8px 24px rgba(44, 40, 37, .16); text-align: center; pointer-events: none; }
+#props { flex: none; width: 286px; overflow-y: auto; border-left: 1px solid #e8e8e8; padding: 16px 15px 40px; }
+#props section { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid #f0f0f0; display: grid; gap: 11px; } #props section:last-child { border: 0; }
+.f { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 10px; } .f > span { color: #777; }
+.r { display: flex; gap: 8px; align-items: center; min-width: 0; } .r label { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.wrap { display: flex; flex-wrap: wrap; gap: 8px; } .note { font-size: 12px; line-height: 17px; color: #777; }
+.pal { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } .pal button { height: 62px; padding: 5px 2px 3px; display: grid; justify-items: center; font-size: 12px; line-height: 15px; } .pal img { width: 34px; height: 34px; object-fit: contain; pointer-events: none; }
+.warn { background: #fdf8f0; color: #8a7340; border-radius: 10px; padding: 8px 10px; font-size: 12px; line-height: 18px; }
+@media (max-width: 940px) { #list { display: none; } #pick { display: block; } }
+@media (max-width: 700px) { #main { flex-direction: column; } #props { width: auto; height: 42%; border-left: 0; border-top: 1px solid #e8e8e8; } #state { display: none; } #bar { padding: 8px; gap: 6px; } #pick { width: 116px; } #bar button { padding: 0 9px; } }
+</style>
+</head>
+<body>
+<div id="bar">
+  <select id="pick" aria-label="选择关卡"></select>
+  <button id="undo" disabled>撤销</button><button id="redo" disabled>重做</button>
+  <button id="play">试玩</button>
+  <span class="sp"></span><span id="state">正在读取…</span>
+  <button class="main" id="save" disabled>保存</button>
+</div>
+<div id="main">
+  <nav id="list"></nav>
+  <div id="stage"><div id="frame"><div id="game"></div><svg id="over" viewBox="0 0 720 1280"></svg></div><div id="msg" hidden></div></div>
+  <aside id="props"></aside>
+</div>
+<script type="module">
+import { createGame } from '../src/scene.js'
+import { FLOOR, STATIC, BODY } from '../src/sim.js'
+
+const ID = 'level-editor', PATH = 'data/levels.json', $ = i => document.getElementById(i), SVG = 'http://www.w3.org/2000/svg'
+const NAME = { apple: '苹果', egg: '鸡蛋', bell: '铃铛', crate: '箱子', pot: '花盆', scissors: '剪刀', spider: '蜘蛛', title: '标题字', star: '星星', button: '纽扣', cushion: '软垫', basket: '篮子', cat: '猫', trap: '按钮机关' }
+const MAT = { wool: '毛线', rope: '麻绳', silk: '蛛丝', wire: '铁丝' }, COLOR = { red: '红', blue: '蓝', yellow: '黄', hemp: '麻色', silk: '白', wire: '灰' }
+const KIND = { knit: '织片', web: '蛛网', tangle: '乱麻', path: '绕绳' }, CH = ['拆着玩', '拆得巧', '别乱拆', '终章']
+const GOAL = { unbroken: '别碎', on: '落在', soft: '轻轻落', first: '最先掉', cat: '猫没醒', knots: '结都抖开', retry: '一次成功', hold: '中途别松手' }
+const TIP = { '': '不提示', slow: '慢慢抽，快了会甩飞', both: '另一头也能抽', stop: '往哪边猛拽，就往哪边掉', shake: '左右抖一抖，结就开了', trap: '快抽，把花盆甩过按钮', scissors: '花盆落地前，剪刀不能掉', mix: '铃铛掉地上，会吵醒猫', cat: '东西砸地上，会吵醒猫', avoid: '别让苹果压到按钮', lock: '红线被蓝线捆住了', duo: '蓝线上有个结，先抖开' }
+const CHARS = ['apple', 'apple_l', 'apple_panic', 'apple_r', 'basket', 'bell', 'bell_l', 'bell_r', 'cat_awake', 'cat_sleep', 'crate', 'cushion', 'egg', 'egg_broken', 'egg_happy', 'egg_l', 'egg_r', 'face_panic', 'face_worry', 'pot', 'pot_l', 'pot_r', 'scissors', 'spider', 'trap', 'trap_pressed']
+const clone = v => JSON.parse(JSON.stringify(v)), snap = v => Math.round(v / 10) * 10, clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+let doc = null, saved = '', cur = 0, sel = null, undo = [], redo = [], scene = null, playing = false, tool = null, saving = false
+const L = () => doc.levels[cur], send = (type, d = {}) => parent.postMessage({ type, editorId: ID, ...d }, '*')
+
+// ---------- 画面：直接复用游戏的场景，所见即所得 ----------
+const img = {}
+const loadImg = (k, u) => new Promise(r => { const i = new Image(); i.onload = i.onerror = () => r(); i.src = u; img[k] = i })
+const ready = (async () => {
+  await Promise.all([...CHARS.map(c => loadImg(c, `../assets/images/characters/${c}.png`)), ...['title', 'star', 'ic_pause', 'ic_restart'].map(c => loadImg(c, `../assets/images/ui/${c}.png`)), ...['yarnball', 'pin'].map(c => loadImg(c, `../assets/images/items/${c}.png`)), loadImg('btn_round', '../src/ui/btn_round.png')])
+  await new Promise(r => { ({ scene } = createGame(img, (type, d) => (type === 'ready' ? r() : playEvent(type, d)))) })
+})()
+function build() { try { scene.open(clone(L())); scene.mode = 'pause'; $('frame').style.backgroundImage = `url(../assets/images/backgrounds/bg${L().final ? 0 : L().ch}.jpg)`; return true } catch (e) { send('editor:error', { error: String(e) }); say('这样摆线会出错，请撤销上一步'); return false } }
+let bt = 0, bq = false
+function buildSoon() { const n = performance.now(); if (n - bt > 110) { bt = n; build() } else if (!bq) { bq = true; setTimeout(() => { bq = false; bt = performance.now(); if (!playing && doc) { build(); over() } }, 120) } }
+function fit() { const r = $('stage').getBoundingClientRect(), s = Math.max(0.1, Math.min((r.width - 24) / 720, (r.height - 24) / 1280)), f = $('frame').style; f.width = 720 * s + 'px'; f.height = 1280 * s + 'px'; f.left = (r.width - 720 * s) / 2 + 'px'; f.top = (r.height - 1280 * s) / 2 + 'px'; scene?.scale?.refresh() }
+new ResizeObserver(fit).observe($('stage'))
+
+// ---------- 修改与撤销 ----------
+function status() {
+  const d = doc && JSON.stringify(doc) !== saved; $('undo').disabled = !undo.length || playing; $('redo').disabled = !redo.length || playing; $('save').disabled = !d || saving
+  $('state').className = d ? 'dirty' : ''; $('state').textContent = saving ? '保存中…' : d ? '有改动未保存' : '已保存'
+  if (status.last !== d) { status.last = d; send('editor:dirty-change', { isDirty: !!d }) }
+}
+function change(fn, { soon = false, panel = true } = {}) { const b = JSON.stringify({ doc, cur }); fn(); if (JSON.stringify({ doc, cur }) === b) return; undo.push(b); if (undo.length > 80) undo.shift(); redo = []; refresh(soon, panel) }
+function refresh(soon, panel = true) { if (soon) buildSoon(); else build(); if (panel) { nav(); props() } over(); status() }
+function step(a, b) { if (!a.length || playing) return; b.push(JSON.stringify({ doc, cur })); const s = JSON.parse(a.pop()); doc = s.doc; cur = s.cur; sel = null; tool = null; refresh() }
+let mt; function say(t, ms = 2600) { $('msg').textContent = t; $('msg').hidden = !t; clearTimeout(mt); if (t && ms) mt = setTimeout(() => { $('msg').hidden = true }, ms) }
+
+// ---------- 线上的位置 ----------
+const S = i => scene.world.strands[i]
+const node = (s, ref) => { const i = s.ref(ref); return i === undefined ? null : s.nodes[i] }
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+function nearest(x, y, only) {
+  let best = null
+  for (const s of scene.world.strands) { if (only !== undefined && s.i !== only) continue; const ids = s.map ? s.nodes.slice(0, s.total).map(n => n.i) : s.at; ids.forEach((i, k) => { const n = s.nodes[i], d = Math.hypot(n.x - x, n.y - y); if (!best || d < best.d) best = { s: s.i, at: s.map ? [n.c, n.r] : k, d, x: n.x, y: n.y } }) }
+  return best
+}
+const box = i => { const s = S(i), n = s.nodes.slice(0, s.total), xs = n.map(p => p.x), ys = n.map(p => p.y); return [Math.min(...xs) - 22, Math.min(...ys) - 20, Math.max(...xs) + 22, Math.max(...ys) + 20] }
+const sname = i => { const s = L().strands[i]; return s ? `${COLOR[s.color || 'red']}${KIND[s.type]}${L().strands.length > 1 ? i + 1 : ''}` : '？' }
+
+// ---------- 画布叠加层 ----------
+const el = (t, a, p = $('over')) => { const e = document.createElementNS(SVG, t); for (const k in a) e.setAttribute(k, a[k]); p.append(e); return e }
+function over(ghost) {
+  const o = $('over'); o.replaceChildren(); if (!doc || playing) return; const l = L(), w = scene.world; if (!w) return
+  el('line', { x1: 0, x2: 720, y1: FLOOR, y2: FLOOR, stroke: '#fff', 'stroke-width': 4, 'stroke-dasharray': '20 14', opacity: 0.8 })
+  el('rect', { x: 0, y: 0, width: 720, height: 125, fill: 'rgba(255,255,255,.14)' }); el('text', { x: 360, y: 72, 'text-anchor': 'middle', 'font-size': 26, fill: l.ch === 1 || l.final ? '#3a1230' : '#fff', opacity: 0.75 }).textContent = '这里会显示目标和按钮'
+  const ring = (n, c, r = 17) => n && (el('circle', { cx: n.x, cy: n.y, r: r + 3, fill: 'none', stroke: '#fff', 'stroke-width': 9 }), el('circle', { cx: n.x, cy: n.y, r: r + 3, fill: 'none', stroke: c, 'stroke-width': 5 }))
+  if (sel?.t === 'strand' && l.strands[sel.i]) {
+    const [a, b, c, d] = box(sel.i); el('rect', { x: a, y: b, width: c - a, height: d - b, rx: 10, fill: 'none', stroke: '#fff', 'stroke-width': 8 }); el('rect', { x: a, y: b, width: c - a, height: d - b, rx: 10, fill: 'none', stroke: '#62b1fc', 'stroke-width': 5 })
+    const def = l.strands[sel.i], s = S(sel.i); for (const v of def.knots || []) ring(node(s, v), '#fc7557'); if (Array.isArray(def.pins)) for (const v of def.pins) ring(node(s, v), '#e0a100', 11)
+  }
+  for (const k of l.locks || []) if (sel?.t === 'strand' && (k.s === sel.i || k.by === sel.i)) ring(node(S(k.s), k.at), '#9b5de5', 24)
+  const obj = sel?.t === 'body' ? w.bodies[sel.i] : null, st = sel?.t === 'static' ? l.statics[sel.i] : null
+  if (obj) { ring(obj, '#62b1fc', obj.r + 6); for (const h of obj.holds) if (!obj.fixed) ring(h.s.nodes[h.i], '#62b1fc', 9) }
+  if (st) { const q = { ...STATIC[st.kind], ...st }; for (const [c, s] of [['#fff', 9], ['#62b1fc', 5]]) el('rect', { x: q.x - q.w / 2, y: FLOOR - q.h, width: q.w, height: q.h, rx: 10, fill: 'none', stroke: c, 'stroke-width': s }) }
+  if (ghost) { el('circle', { cx: ghost.x, cy: ghost.y, r: ghost.r, fill: 'rgba(98,177,252,.35)', stroke: '#62b1fc', 'stroke-width': 5 }); if (ghost.n) { el('line', { x1: ghost.n.x, y1: ghost.n.y, x2: ghost.x, y2: ghost.y, stroke: '#62b1fc', 'stroke-width': 5, 'stroke-dasharray': '10 8' }); ring(ghost.n, '#62b1fc', 9) } }
+}
+const at = e => { const r = $('frame').getBoundingClientRect(); return [(e.clientX - r.left) * 720 / r.width, (e.clientY - r.top) * 1280 / r.height] }
+function pick(x, y) {
+  const w = scene.world
+  for (const b of [...w.bodies].reverse()) if (Math.hypot(b.x - x, b.y - y) < b.r + 8) return { t: 'body', i: b.i }
+  for (const q of [...w.statics].reverse()) if (Math.abs(q.x - x) < q.w / 2 && y > FLOOR - q.h && y < FLOOR + 10) return { t: 'static', i: q.i }
+  let best = null; for (const s of w.strands) for (const n of s.nodes) { const d = Math.hypot(n.x - x, n.y - y); if (d < 34 && (!best || d < best.d)) best = { d, t: 'strand', i: s.i } }
+  return best && { t: 'strand', i: best.i }
+}
+let drag = null
+const ov = $('over')
+ov.addEventListener('pointerdown', e => {
+  if (!doc) return; document.activeElement?.blur?.(); ov.setPointerCapture(e.pointerId); const [x, y] = at(e); if (playing) { scene.down(x, y); return }
+  if (tool) { useTool(x, y); return }
+  sel = pick(x, y); drag = sel && { x, y, base: JSON.stringify({ doc, cur }), from: clone(L()), moved: false }; if (drag && sel.t === 'body') { const b = scene.world.bodies[sel.i]; drag.bx = b.x; drag.by = b.y; drag.r = b.r } props(); over()
+})
+ov.addEventListener('pointermove', e => {
+  if (!doc) return; const [x, y] = at(e); if (playing) { scene.move(x, y); return }
+  if (!drag) { ov.style.cursor = tool ? 'crosshair' : pick(x, y) ? 'grab' : 'default'; return }
+  const dx = x - drag.x, dy = y - drag.y; if (!drag.moved && Math.hypot(dx, dy) < 6) return; drag.moved = true; ov.style.cursor = 'grabbing'; const l = L(), o = drag.from
+  if (sel.t === 'static') { const q = { ...STATIC[l.statics[sel.i].kind], ...l.statics[sel.i] }; l.statics[sel.i].x = clamp(snap(o.statics[sel.i].x + dx), Math.ceil(q.w / 20) * 10, 720 - Math.ceil(q.w / 20) * 10); buildSoon(); over() }
+  else if (sel.t === 'strand') moveStrand(sel.i, snap(dx), snap(dy), o)
+  else { const X = clamp(snap(drag.bx + dx), 20, 700), Y = clamp(snap(drag.by + dy), 120, FLOOR - drag.r), b = o.bodies[sel.i], n = b.hold ? nearest(X, b.fix ? Y : Y - drag.r, b.hold.s) : null; drag.to = { X, Y, n }; over({ x: X, y: Y, r: drag.r, n: b.fix && crate(b, o) ? null : n }) }
+})
+const crate = (b, l) => b.fix && l.strands[b.hold?.s]?.type === 'path'
+function moveStrand(i, dx, dy, o) {
+  const l = L(), s = l.strands[i], b = o.strands[i]; if (b.pts) s.pts = b.pts.map(([x, y]) => [x + dx, y + dy]); else { s.x = b.x + dx; s.y = b.y + dy }
+  l.bodies?.forEach((q, k) => { const z = o.bodies[k], own = z.hold ? z.hold.s === i : s.catch && Math.abs(z.x - b.x) < (b.cols - 1) * (b.dx || 32) / 2; if (own) { q.x = z.x + dx; q.y = z.y + dy } }); buildSoon(); over()
+}
+function dropBody() {
+  const l = L(), b = l.bodies[sel.i], { X, Y, n } = drag.to, dx = X - b.x, dy = Y - b.y
+  if (crate(b, l)) { const s = l.strands[b.hold.s], R = (b.r || BODY[b.kind].r) + 40; s.pts = s.pts.map(([x, y]) => Math.abs(x - b.x) < R && Math.abs(y - b.y) < R ? [x + dx, y + dy] : [x, y]) }
+  else if (b.hold) { b.hold.at = [n.at]; if (!b.fix) b.hold.len = clamp(snap(Math.hypot(n.x - X, n.y - Y)), 40, 300) }
+  b.x = X; b.y = Y
+}
+const endDrag = () => { if (playing) { scene.up(); return } if (!drag) return; const d = drag; if (d.moved && sel?.t === 'body' && d.to) dropBody(); drag = null; if (d.moved && JSON.stringify({ doc, cur }) !== d.base) { undo.push(d.base); redo = []; refresh() } else over() }
+ov.addEventListener('pointerup', endDrag); ov.addEventListener('pointercancel', endDrag)
+addEventListener('keydown', e => {
+  if (!doc || /INPUT|SELECT/.test(e.target.tagName) && e.key !== 'Escape') return; const k = e.key.toLowerCase()
+  if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? step(redo, undo) : step(undo, redo) } else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); step(redo, undo) } else if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); save() }
+  else if (e.key === 'Escape') { if (playing) stop(); else { tool = null; sel = null; say(''); props(); over() } }
+  else if (!playing && sel && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); remove() }
+  else if (!playing && sel && e.key.startsWith('Arrow') && sel.t !== 'body') { e.preventDefault(); const d = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[e.key]; change(() => { if (sel.t === 'static') L().statics[sel.i].x = clamp(L().statics[sel.i].x + d[0], 40, 680); else moveStrand(sel.i, ...d, clone(L())) }) }
+})
+
+// ---------- 针脚工具 ----------
+function setTool(t, text) { tool = tool?.t === t.t ? null : t; say(tool ? text : '', 0); props() }
+function useTool(x, y) {
+  const n = nearest(x, y, tool.t === 'lock2' ? undefined : tool.i), done = () => { tool = null; say('') }; if (!n || n.d > 70) { say('要点在线上'); done(); props(); return }
+  if (tool.t === 'knot' || tool.t === 'pin') { const key = tool.t === 'knot' ? 'knots' : 'pins'; done(); change(() => { const s = L().strands[n.s], a = Array.isArray(s[key]) ? s[key].slice() : [], k = a.findIndex(v => same(v, n.at) || S(n.s).ref(v) === S(n.s).ref(n.at)); k < 0 ? a.push(n.at) : a.splice(k, 1); s[key] = a }) }
+  else if (tool.t === 'lock') { tool = { t: 'lock2', s: n.s, at: n.at }; say('再点压住它的那根线', 0) }
+  else { if (n.s === tool.s) { say('要点另一根线', 0); return } const q = { s: tool.s, at: tool.at, by: n.s, byAt: n.at }; done(); change(() => { (L().locks ??= []).push(q) }) }
+}
+// ---------- 增删 ----------
+// 没有线头、也没有别的线扯着它，就给回一个线头
+const headless = l => l.strands.forEach((s, i) => { if (s.ends && !s.ends.length && !(l.links || []).some(k => k.to === i)) s.ends = [1] })
+function remove() {
+  if (!sel) return; const { t, i } = sel, l = L()
+  if (t === 'strand' && l.strands.length < 2) { say('一关至少要留一根线'); return }
+  if (l.final && t === 'body' && l.bodies[i].kind === 'title') { say('终章要留着标题'); return }
+  change(() => {
+    if (t === 'static') l.statics.splice(i, 1); else if (t === 'body') l.bodies.splice(i, 1)
+    else { l.strands.splice(i, 1); const mv = v => v > i ? v - 1 : v; for (const b of l.bodies || []) if (b.hold) { if (b.hold.s === i) { delete b.hold; delete b.fix } else b.hold.s = mv(b.hold.s) } l.locks = (l.locks || []).filter(k => k.s !== i && k.by !== i).map(k => ({ ...k, s: mv(k.s), by: mv(k.by) })); l.links = (l.links || []).filter(k => k.from !== i && k.to !== i).map(k => ({ ...k, from: mv(k.from), to: mv(k.to) })); headless(l); l.faces = (l.faces || []).filter(f => f.s !== i).map(f => ({ ...f, s: mv(f.s) })); if (l.solve) l.solve = l.solve.filter(q => q[0] !== i).map(([s, e]) => [mv(s), e]) }
+    sel = null
+  }); say('已删除，可以撤销')
+}
+const ADD = {
+  hang: () => ({ type: 'knit', orient: 'row', mat: 'wool', color: 'red', x: 360, y: 260, cols: 9, rows: 8, dx: 36, dy: 32, pins: [[0, 0], [4, 0], [8, 0]], ends: [1] }),
+  ham: () => ({ type: 'knit', orient: 'col', catch: true, mat: 'wool', color: 'red', x: 360, y: 420, cols: 13, rows: 3, dx: 36, dy: 28, sag: 110, pins: [[0, 0], [0, 1], [12, 0], [12, 1]], gear: 0, ends: [0, 1] }),
+  web: () => ({ type: 'web', mat: 'silk', color: 'silk', x: 360, y: 450, r: 220, spokes: 8, turns: 4, step: 27, ends: [1], dirs: [null, [1, 1.2]] }),
+  tangle: () => ({ type: 'tangle', mat: 'rope', color: 'yellow', x: 360, y: 340, r: 110, n: 20, seed: 1 + Math.floor(Math.random() * 99), step: 27, pins: 'all', ends: [1], run: 0.45 }),
+}
+function addStrand(k) { change(() => { const l = L(), s = ADD[k](), used = l.strands.map(q => q.color); if (k !== 'web') s.color = ['red', 'blue', 'yellow'].find(c => !used.includes(c)) || 'red'; l.strands.push(s); sel = { t: 'strand', i: l.strands.length - 1 } }) }
+function addBody(kind) {
+  change(() => {
+    const l = L(); l.bodies ??= []; let n = 1; while (l.bodies.some(b => b.id === kind + n)) n++
+    const b = { kind, id: kind + n }, r = BODY[kind].r, ham = l.strands.findIndex(s => s.catch)
+    if (ham >= 0) { const q = nearest(l.strands[ham].x, 600, ham); b.x = snap(q.x); b.y = snap(q.y - r - 40) } else { const c = scene.world.strands[0], ns = c.nodes.slice(0, c.total), low = Math.max(...ns.map(p => p.y)), used = l.bodies.map(z => z.x), cx = [360, 240, 480, 160, 560].find(x => used.every(u => Math.abs(u - x) > 70)) ?? 360, q = nearest(cx, low, 0); b.hold = { s: 0, at: [q.at], len: 60 }; b.x = snap(q.x); b.y = snap(q.y + 60) }
+    l.bodies.push(b); sel = { t: 'body', i: l.bodies.length - 1 }
+  })
+}
+function addStatic(kind) { change(() => { const l = L(); l.statics ??= []; const x = [360, 160, 560, 260, 460].find(v => l.statics.every(q => Math.abs(q.x - v) > 130)) ?? 360; l.statics.push({ kind, x }); sel = { t: 'static', i: l.statics.length - 1 } }) }
+
+// ---------- 关卡列表 ----------
+function go(i) { if (playing) stop(); cur = i; sel = null; tool = null; say(''); refresh() }
+function nav() {
+  const box = $('list'), p = $('pick'), top = box.scrollTop; box.replaceChildren(); p.replaceChildren()
+  CH.forEach((name, c) => {
+    const items = doc.levels.map((l, i) => [l, i]).filter(([l]) => l.ch === c + 1); if (!items.length && c === 3) return
+    const h = document.createElement('h3'); h.textContent = name; box.append(h); const g = document.createElement('optgroup'); g.label = name; p.append(g)
+    items.forEach(([l, i], k) => { const t = `${c < 3 ? `${c + 1}-${k + 1} ` : ''}${l.name}`, b = btn(t, () => go(i)); b.className = 'lv' + (i === cur ? ' on' : ''); box.append(b); const o = new Option(t, i, false, i === cur); g.append(o) })
+  }); box.scrollTop = top
+}
+$('pick').onchange = e => go(+e.target.value)
+function dupe() { const l = L(); change(() => { const n = clone(l); n.id = 'u' + Date.now().toString(36); n.name = l.name.slice(0, 6) + ' 2'; let k = cur; while (doc.levels[k + 1]?.ch === l.ch) k++; doc.levels.splice(k + 1, 0, n); cur = k + 1; sel = null }) }
+function shift(d) { change(() => { const a = doc.levels;[a[cur], a[cur + d]] = [a[cur + d], a[cur]]; cur += d }) }
+
+// ---------- 属性面板 ----------
+const mk = (t, c, ...k) => { const e = document.createElement(t); if (c) e.className = c; e.append(...k.filter(Boolean)); return e }
+const btn = (t, fn, c) => { const b = mk('button', c, t); b.onclick = fn; return b }
+const field = (n, c) => mk('div', 'f', mk('span', '', n), c)
+const sect = (t, ...k) => mk('section', '', t && mk('h3', '', t), ...k)
+const note = t => mk('p', 'note', t)
+function text(v, fn, max = 10) { const i = mk('input'); i.type = 'text'; i.value = v ?? ''; i.maxLength = max; i.onchange = () => change(() => fn(i.value.trim())); return i }
+function num(v, a, b, st, fn) { const i = mk('input'); i.type = 'number'; i.value = v; i.min = a; i.max = b; i.step = st; i.onchange = () => { const n = clamp(Number.isFinite(+i.value) && i.value !== '' ? +i.value : v, a, b); i.value = n; change(() => fn(n)) }; return i }
+function choose(v, o, fn) { const s = mk('select'); for (const [k, t] of Array.isArray(o) ? o : Object.entries(o)) s.append(new Option(t, k, false, String(k) === String(v))); s.onchange = () => change(() => fn(s.value)); return s }
+function check(t, v, fn) { const i = mk('input'); i.type = 'checkbox'; i.checked = v; i.onchange = () => change(() => fn(i.checked)); return mk('label', '', i, t) }
+const icon = (k, fn) => { const b = btn('', fn), im = mk('img'); im.src = img[{ cat: 'cat_sleep' }[k] || k]?.src || ''; im.alt = ''; b.append(im, NAME[k]); return b }
+const bname = b => { const same = L().bodies.filter(q => q.kind === b.kind); return NAME[b.kind] + (same.length > 1 ? same.indexOf(b) + 1 : '') }
+function props() {
+  const p = $('props'), top = p.scrollTop; p.replaceChildren(); if (!doc) return; const l = L()
+  if (playing) { p.append(sect('试玩中', note('在画布上捏住线团抽。按“停止试玩”回到编辑。'))); return }
+  if (sel?.t === 'strand' && l.strands[sel.i]) p.append(...strandUI(l, sel.i)); else if (sel?.t === 'body' && l.bodies?.[sel.i]) p.append(...bodyUI(l, sel.i)); else if (sel?.t === 'static' && l.statics?.[sel.i]) p.append(...staticUI(l, sel.i)); else p.append(...levelUI(l))
+  p.scrollTop = top
+}
+const back = name => sect('', mk('div', 'r', btn('返回关卡', () => { sel = null; tool = null; say(''); props(); over() }), mk('b', '', name)), mk('div', 'r', btn('删除', remove, 'danger')))
+function strandUI(l, i) {
+  const s = l.strands[i], grid = s.type === 'knit', ends = s.ends || [0, 1], locks = (l.locks || []).filter(k => k.s === i || k.by === i)
+  const setEnd = (e, on) => { const a = new Set(ends); on ? a.add(e) : a.delete(e); if (!a.size && !(l.links || []).some(k => k.to === i)) { a.add(1 - e); say('至少留一个线头') } s.ends = [...a].sort() }
+  const refit = () => { const ok = v => !Array.isArray(v) || (v[0] < s.cols && v[1] < s.rows), fix = v => [Math.min(v[0], s.cols - 1), Math.min(v[1], s.rows - 1)]; if (Array.isArray(s.pins)) { const top = s.pins.map(fix); s.pins = top.filter((v, k) => top.findIndex(q => same(q, v)) === k); if (!s.pins.some(v => v[0] === s.cols - 1) && s.pins.length > 1) s.pins.push([s.cols - 1, 0]) } s.knots = (s.knots || []).filter(ok); for (const b of l.bodies || []) if (b.hold?.s === i) b.hold.at = b.hold.at.map(fix); for (const f of l.faces || []) if (f.s === i) f.at = fix(f.at); for (const k of l.locks || []) { if (k.s === i) k.at = fix(k.at); if (k.by === i) k.byAt = fix(k.byAt) } }
+  const next = (l.links || []).find(k => k.from === i), setNext = v => { l.links = (l.links || []).filter(k => k.from !== i); if (v !== '') l.links.push({ from: i, to: +v, side: 1 }); headless(l) }
+  return [back(sname(i)),
+    l.strands.length > 1 && sect('连环', field('拆完后', choose(next ? next.to : '', [['', '到此为止'], ...l.strands.map((_, k) => [k, `扯塌${sname(k)}`]).filter(([k]) => k !== i)], setNext)), note('这一块拆光，会扯着另一块跟着塌。被扯的那块可以没有线头。')),
+    sect('外观', field('材质', choose(s.mat || 'wool', MAT, v => { s.mat = v; if (s.color === 'hemp' || s.color === 'silk' || s.color === 'wire' || v !== 'wool') s.color = { wool: 'red', rope: 'hemp', silk: 'silk', wire: 'wire' }[v] })), field('颜色', choose(s.color || 'red', COLOR, v => { s.color = v }))),
+    grid ? sect('大小', field('横向针数', num(s.cols, 4, 19, 1, v => { s.cols = Math.round(v); refit() })), field('纵向针数', num(s.rows, 2, 18, 1, v => { s.rows = Math.round(v); refit() })), field('针宽', num(s.dx || 32, 24, 48, 2, v => { s.dx = v })), field('针高', num(s.dy || 28, 24, 44, 2, v => { s.dy = v })), s.catch && field('下垂', num(s.sag || 0, 0, 220, 10, v => { s.sag = v })), field('走线方向', choose(s.orient || 'row', { row: '一行一行', col: '一列一列' }, v => { s.orient = v }))) : s.type === 'path' ? null : sect('大小', field('半径', num(s.r, 60, 320, 10, v => { s.r = v })), s.type === 'web' ? field('圈数', num(s.turns || 5, 2, 7, 1, v => { s.turns = v })) : field('缠绕数', num(s.n, 8, 34, 1, v => { s.n = v }))),
+    sect('线头', mk('div', 'r', check('起头', ends.includes(0), v => setEnd(0, v)), check('收尾', ends.includes(1), v => setEnd(1, v))), field('自己散开', num(Math.round((s.run ?? 0.28) * 100), 5, 60, 5, v => { s.run = v / 100 })), note('剩下百分之几时，不用再拉也会塌完。')),
+    sect('针脚', mk('div', 'wrap', btn('加/去结', () => setTool({ t: 'knot', i }, '点线上的位置放一个结，点已有的结去掉'), tool?.t === 'knot' ? 'on' : ''), s.pins !== 'all' && s.type !== 'web' && btn('加/去图钉', () => setTool({ t: 'pin', i }, '点线上的位置钉住，点已有的图钉去掉'), tool?.t === 'pin' ? 'on' : ''), l.strands.length > 1 && btn('被另一根线压住', () => setTool({ t: 'lock', i }, '先点这根线上被压住的位置'), tool?.t?.startsWith('lock') ? 'on' : '')),
+      ...locks.map(k => mk('div', 'r', mk('span', '', `${sname(k.by)} 压住 ${sname(k.s)}`), btn('去掉', () => change(() => { l.locks.splice(l.locks.indexOf(k), 1) }))))),
+  ].filter(Boolean)
+}
+function bodyUI(l, i) {
+  const b = l.bodies[i], h = b.hold, set = v => { if (v === 'free') { delete b.hold; delete b.fix; const c = l.strands.findIndex(s => s.catch); if (c >= 0) { const q = nearest(b.x, 600, c); b.x = snap(q.x); b.y = snap(q.y - 90) } } else { const s = +v, q = nearest(b.x, b.y - 60, s); b.hold = { s, at: [q.at], len: 60 }; delete b.fix; b.x = snap(q.x); b.y = snap(q.y + 60) } }
+  return [back(bname(b)), sect('', crate(b, l) ? note('拖动箱子，绕在上面的绳子会跟着走。') : field('怎么放', choose(h ? h.s : 'free', [['free', l.strands.some(s => s.catch) ? '搁在吊床里' : '直接掉下'], ...l.strands.map((_, k) => [k, `挂在${sname(k)}上`])], set)), h && !b.fix && field('挂绳长', num(Math.round(h.len ?? 60), 40, 300, 10, v => { h.len = v })), !b.fix && h && note('拖动它可以换挂点。'), field('大小', num(b.r || BODY[b.kind].r, 24, 110, 2, v => { b.r = v })))]
+}
+function staticUI(l, i) { const q = l.statics[i], z = STATIC[q.kind], w = q.w || z.w; return [back(NAME[q.kind]), sect('', field('左右位置', num(q.x, 40, 680, 10, v => { q.x = v })), field('宽度', num(w, 90, 320, 10, v => { q.h = Math.round(z.h * v / z.w); q.w = v })), q.kind === 'trap' && !l.hard && note('这一关没开“抽错重来”，压到按钮不会失败。'))] }
+function levelUI(l) {
+  const same = doc.levels.map((q, i) => [q, i]).filter(([q]) => q.ch === l.ch), k = same.findIndex(([, i]) => i === cur), bodies = (l.bodies || []).map(b => [b.id, bname(b)]), order = (l.rules || []).find(r => r.type === 'order')
+  const issues = check2(l)
+  const goal = (g, i) => { const t = mk('div', 'f'), needB = ['unbroken', 'on', 'soft', 'first'].includes(g.type); t.style.gridTemplateColumns = '1fr'; t.append(mk('div', 'r', choose(g.type, GOAL, v => { l.goals[i] = mkGoal(v, l) }), btn('×', () => change(() => { l.goals.splice(i, 1) }), 'x')), ...[needB && mk('div', 'r', choose(g.b, bodies, v => { g.b = v }), g.type === 'on' && choose(g.on, { cushion: '软垫', basket: '篮子' }, v => { g.on = v })), text(g.text, v => { g.text = v || GOAL[g.type] })].filter(Boolean)); return t }
+  const ends = l.strands.flatMap((s, i) => (s.ends || [0, 1]).map(e => [`${i},${e}`, `${sname(i)} ${e ? '收尾' : '起头'}`]))
+  return [issues.length && mk('section', '', mk('div', 'warn', issues.join(' '))),
+    sect('这一关', field('名字', text(l.name, v => { l.name = v || '没有名字' }, 8)), !l.final && field('开场提示', choose(TIP[l.tip] ? l.tip : l.tip ? '_' : '', l.tip && !TIP[l.tip] ? { ...TIP, _: '保持原来的' } : TIP, v => { if (v === '_') return; if (v) l.tip = v; else delete l.tip })),
+      !l.final && mk('div', 'wrap', btn('复制一关', dupe), k > 0 && btn('前移', () => shift(-1)), k < same.length - 1 && btn('后移', () => shift(1)), doc.levels.filter(q => !q.final).length > 1 && btn('删除关卡', () => { change(() => { doc.levels.splice(cur, 1); cur = clamp(cur, 0, doc.levels.length - 1); sel = null }); say('已删除，可以撤销') }, 'danger')), same.length >= 4 && !l.final && note('每章最多 4 关，这一章满了。')),
+    sect('加线', mk('div', 'wrap', btn('挂布', () => addStrand('hang')), btn('吊床', () => addStrand('ham')), btn('蛛网', () => addStrand('web')), btn('乱麻', () => addStrand('tangle')))),
+    sect('加东西', mk('div', 'pal', ...['apple', 'egg', 'bell', 'pot', 'scissors', 'crate'].map(b => icon(b, () => addBody(b))), ...['cushion', 'basket', 'cat', 'trap'].map(b => icon(b, () => addStatic(b))))),
+    !l.final && l.ch > 1 && sect('额外星星', ...(l.goals || []).map(goal), (l.goals || []).length < 2 && mk('div', 'r', btn('加一个目标', () => change(() => { (l.goals ??= []).push(mkGoal((l.goals.some(g => g.type === 'retry') || !l.hard) ? (l.bodies?.length ? 'soft' : 'cat') : 'retry', l)) })))),
+    l.ch === 3 && sect('失败规则', check('抽错要重来', !!l.hard, v => { l.hard = v }), l.hard && bodies.length > 1 && field('先后', choose(order ? order.first + '|' + order.then : '', [['', '不限制'], ...bodies.flatMap(a => bodies.filter(b => b !== a).map(b => [a[0] + '|' + b[0], `${a[1]}要比${b[1]}先掉`]))], v => { l.rules = (l.rules || []).filter(r => r.type !== 'order'); if (v) { const [a, b] = v.split('|'), n = bodies.find(q => q[0] === b)[1]; l.rules.push({ type: 'order', first: a, then: b, why: `${n}先掉下来了` }) } })),
+      l.hard && note('连着失败 3 次后，按下面的顺序提示玩家。'), ...(l.hard ? l.strands.map((_, i) => field(`第 ${i + 1} 步`, choose(l.solve?.[i]?.join(',') ?? '', [['', '不提示'], ...ends], v => { const a = l.solve ? l.solve.slice() : []; if (v) a[Math.min(i, a.length)] = v.split(',').map(Number); else a.splice(i, 1); l.solve = a }))) : [])),
+  ].filter(Boolean)
+}
+const mkGoal = (type, l) => { const b = l.bodies?.[0], g = { type, text: GOAL[type] }; if (['unbroken', 'on', 'soft', 'first'].includes(type)) { const q = type === 'unbroken' ? l.bodies?.find(z => z.kind === 'egg') || b : b; g.b = q?.id; if (q) g.text = NAME[q.kind] + GOAL[type] } if (type === 'on') { g.on = l.statics?.some(q => q.kind === 'basket') ? 'basket' : 'cushion'; g.text = g.b ? `${NAME[b.kind]}落在${NAME[g.on]}` : g.text } return g }
+function check2(l) {
+  const w = []; for (const g of l.goals || []) { if (['unbroken', 'on', 'soft', 'first'].includes(g.type) && !(l.bodies || []).some(b => b.id === g.b)) w.push(`目标“${g.text}”要的东西不在这一关。`); if (g.type === 'on' && !(l.statics || []).some(q => q.kind === g.on)) w.push(`目标“${g.text}”缺少${NAME[g.on]}。`); if (g.type === 'cat' && !(l.statics || []).some(q => q.kind === 'cat')) w.push('目标里有猫，但这一关没有猫。') }
+  if ((l.goals || []).some(g => g.type === 'unbroken' && l.goals.some(q => q.type === 'on' && q.b === g.b))) w.push('“别碎”和“落在”几乎是一回事，建议换掉一个。')
+  const lk = l.locks || []; if (lk.some(a => lk.some(b => a.s === b.by && a.by === b.s))) w.push('有两根线互相压住，可能谁也抽不动，请试玩确认。')
+  return w
+}
+// ---------- 试玩 ----------
+function start() { tool = null; sel = null; playing = true; $('play').textContent = '停止试玩'; $('play').className = 'on'; build(); scene.mode = 'play'; over(); props(); status(); say('捏住线团抽抽看', 2200) }
+function stop() { playing = false; $('play').textContent = '试玩'; $('play').className = ''; say(''); refresh() }
+function playEvent(type, d) {
+  if (!playing) return
+  if (type === 'fail') { say(`失败：${d.why}`, 0); setTimeout(() => { if (playing) { build(); scene.mode = 'play'; say('') } }, 1600) }
+  else if (type === 'done') { const g = L().goals || []; say(['拆光了', ...g.map(q => `${d.goal(q) ? '达成' : '没达成'}：${q.text}`)].join('　'), 0) }
+  else if (type === 'locked') say(`这里被${sname(d.by)}压住了`)
+}
+$('play').onclick = () => { if (doc) playing ? stop() : start() }
+$('undo').onclick = () => step(undo, redo); $('redo').onclick = () => step(redo, undo); $('save').onclick = save
+
+// ---------- 读写 ----------
+let sent = ''
+function save() { if (!doc || saving || JSON.stringify(doc) === saved) return; saving = true; sent = JSON.stringify(doc); status(); send('editor:save-content', { files: { [PATH]: clone(doc) } }) }
+addEventListener('message', async e => {
+  const m = e.data; if (!m || typeof m !== 'object') return
+  if (m.type === 'host:content-loaded') {
+    try { const raw = m.files?.[PATH]; const d = typeof raw === 'string' ? JSON.parse(raw) : raw; if (!Array.isArray(d?.levels) || !d.levels.length) throw new Error('关卡内容是空的'); await ready; doc = clone(d); saved = JSON.stringify(doc); undo = []; redo = []; cur = clamp(cur, 0, doc.levels.length - 1); sel = null; fit(); refresh() } catch (err) { $('state').className = 'err'; $('state').textContent = '读取失败'; send('editor:error', { error: String(err.message || err) }) }
+  } else if (m.type === 'host:save-success') { saving = false; saved = sent; status() }
+  else if (m.type === 'host:save-error') { saving = false; status(); $('state').className = 'err'; $('state').textContent = '没保存上，请再试一次'; say(m.error ? `保存失败：${m.error}` : '保存失败') }
+})
+send('editor:ready'); send('editor:request-content', { files: [PATH] })
+if (import.meta.env?.DEV) window.__ed = { get doc() { return doc }, get scene() { return scene }, get sel() { return sel } }
+</script>
+</body>
+</html>

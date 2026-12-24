@@ -1,0 +1,5 @@
+{
+  "editors": [
+    { "id": "level-editor", "name": "关卡编辑器", "icon": "🧶", "entry": "level-editor.html", "contentFiles": ["data/levels.json"] }
+  ]
+}
