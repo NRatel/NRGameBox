@@ -75,10 +75,10 @@ const L = () => doc.levels[cur], send = (type, d = {}) => parent.postMessage({ t
 const img = {}
 const loadImg = (k, u) => new Promise(r => { const i = new Image(); i.onload = i.onerror = () => r(); i.src = u; img[k] = i })
 const ready = (async () => {
-  await Promise.all([...CHARS.map(c => loadImg(c, `../assets/images/characters/${c}.png`)), ...['title', 'star', 'ic_pause', 'ic_restart'].map(c => loadImg(c, `../assets/images/ui/${c}.png`)), ...['yarnball', 'pin'].map(c => loadImg(c, `../assets/images/items/${c}.png`)), loadImg('btn_round', '../src/ui/btn_round.png')])
+  await Promise.all([...CHARS.map(c => loadImg(c, `../assets/images/characters/${c}.webp`)), ...['title', 'star', 'ic_pause', 'ic_restart'].map(c => loadImg(c, `../assets/images/ui/${c}.webp`)), ...['yarnball', 'pin'].map(c => loadImg(c, `../assets/images/items/${c}.webp`)), loadImg('btn_round', '../src/ui/btn_round.webp')])
   await new Promise(r => { ({ scene } = createGame(img, (type, d) => (type === 'ready' ? r() : playEvent(type, d)))) })
 })()
-function build() { try { scene.open(clone(L())); scene.mode = 'pause'; $('frame').style.backgroundImage = `url(../assets/images/backgrounds/bg${L().final ? 0 : L().ch}.jpg)`; return true } catch (e) { send('editor:error', { error: String(e) }); say('这样摆线会出错，请撤销上一步'); return false } }
+function build() { try { scene.open(clone(L())); scene.mode = 'pause'; $('frame').style.backgroundImage = `url(../assets/images/backgrounds/bg${L().final ? 0 : L().ch}.webp)`; return true } catch (e) { send('editor:error', { error: String(e) }); say('这样摆线会出错，请撤销上一步'); return false } }
 let bt = 0, bq = false
 function buildSoon() { const n = performance.now(); if (n - bt > 110) { bt = n; build() } else if (!bq) { bq = true; setTimeout(() => { bq = false; bt = performance.now(); if (!playing && doc) { build(); over() } }, 120) } }
 function fit() { const r = $('stage').getBoundingClientRect(), s = Math.max(0.1, Math.min((r.width - 24) / 720, (r.height - 24) / 1280)), f = $('frame').style; f.width = 720 * s + 'px'; f.height = 1280 * s + 'px'; f.left = (r.width - 720 * s) / 2 + 'px'; f.top = (r.height - 1280 * s) / 2 + 'px'; scene?.scale?.refresh() }

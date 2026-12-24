@@ -2,9 +2,9 @@ import { cfg, applyConfig } from './config.js'
 import { save, settings, commit, commitSettings, wipeSave } from './save.js'
 import * as audio from './audio.js'
 import { createGame } from './scene.js'
-import panelUrl from './ui/panel.png'
-import wideUrl from './ui/btn_wide.png'
-import roundUrl from './ui/btn_round.png'
+import panelUrl from './ui/panel.webp'
+import wideUrl from './ui/btn_wide.webp'
+import roundUrl from './ui/btn_round.webp'
 
 const $ = id => document.getElementById(id)
 const wait = ms => new Promise(r => setTimeout(r, ms))
@@ -49,14 +49,14 @@ const LOADPATH = 'M -1200 420 L -300 420 C 60 420 40 640 240 640 S 330 470 430 5
 async function boot() {
   document.body.classList.toggle('calm', settings.calm)
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { settings.calm = true; document.body.classList.add('calm') }
-  await Promise.all([load('ballLoad', 'assets/images/items/yarnball_load.webp'), load('bg0', B + 'bg0.jpg')])
+  await Promise.all([load('ballLoad', 'assets/images/items/yarnball_load.webp'), load('bg0', B + 'bg0.webp')])
   backdrop(0); $('loadBall').src = img.ballLoad.src; $('loading').hidden = false
   const g = $('loadThread'), jobs = [], t0 = performance.now(); let done = 0, all = 1, shown = 0
   const tick = () => { done++ }
-  for (const c of CHARS) jobs.push(load(c, C + c + '.png', tick))
-  for (const u of UIS) jobs.push(load(u, U + u + '.png', tick))
-  jobs.push(load('yarnball', 'assets/images/items/yarnball.png', tick), load('pin', 'assets/images/items/pin.png', tick), load('btn_round', roundUrl, tick), load(null, panelUrl, tick), load(null, wideUrl, tick))
-  for (const n of [1, 2, 3]) jobs.push(load('bg' + n, B + `bg${n}.jpg`, tick))
+  for (const c of CHARS) jobs.push(load(c, C + c + '.webp', tick))
+  for (const u of UIS) jobs.push(load(u, U + u + '.webp', tick))
+  jobs.push(load('yarnball', 'assets/images/items/yarnball.webp', tick), load('pin', 'assets/images/items/pin.webp', tick), load('btn_round', roundUrl, tick), load(null, panelUrl, tick), load(null, wideUrl, tick))
+  for (const n of [1, 2, 3]) jobs.push(load('bg' + n, B + `bg${n}.webp`, tick))
   all = jobs.length + 11 + 1
   jobs.push(audio.loadAudio(tick), fetchLevels().then(tick))
   thread(g, LOADPATH); const main = g.firstChild, L = main.getTotalLength(); let run = true
