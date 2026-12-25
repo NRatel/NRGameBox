@@ -17,10 +17,10 @@ export function buildTextures(tm, images) {
   for (const k in PAL) {
     const p = PAL[k]
     make(tm, 'seg_' + k, SEG + 8, 16, (g, w, h) => {
-      g.fillStyle = p.base; rr(g, 0, 0, w, h, h / 2); g.fill(); g.save(); g.clip()
-      g.fillStyle = p.dark; g.globalAlpha = 0.55; g.fillRect(0, h * 0.72, w, h)
-      g.globalAlpha = 1; g.strokeStyle = p.dark; g.lineWidth = 2; g.beginPath(); g.moveTo(w / 2 - 5, h); g.quadraticCurveTo(w / 2, h / 2, w / 2 + 5, 0); g.stroke()
-      g.strokeStyle = p.light; g.lineWidth = 2.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(4, 5); g.lineTo(w / 2 - 1, 4.5); g.stroke(); g.restore()
+      g.fillStyle = p.base; rr(g, 0, 0, w, h, h / 2); g.fill()
+      g.fillStyle = p.dark; g.globalAlpha = 0.55; rr(g, 0, h * 0.72, w, h * 0.28, 3); g.fill(); g.globalAlpha = 1
+      g.strokeStyle = p.dark; g.lineWidth = 2; g.beginPath(); g.moveTo(w / 2 - 5, h - 2); g.quadraticCurveTo(w / 2, h / 2, w / 2 + 5, 2); g.stroke()
+      g.strokeStyle = p.light; g.lineWidth = 2.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(4, 5); g.lineTo(w / 2 - 1, 4.5); g.stroke()
     })
     make(tm, 'cell_' + k, 48, 48, (g, w, h) => { g.fillStyle = p.dark; rr(g, 0, 0, w, h, 10); g.fill() })
     make(tm, 'vee_' + k, 48, 60, (g, w) => {
@@ -52,7 +52,13 @@ export function buildTextures(tm, images) {
   make(tm, 'glow', 128, 128, g => { const q = g.createRadialGradient(64, 64, 20, 64, 64, 64); q.addColorStop(0, 'rgba(255,248,214,.95)'); q.addColorStop(1, 'rgba(255,248,214,0)'); g.fillStyle = q; g.fillRect(0, 0, 128, 128) })
   for (const [k, tint, icon] of [['button', '#41b3ad'], ['button_p', '#f4e7cb', 'ic_pause'], ['button_r', '#f4e7cb', 'ic_restart']]) make(tm, k, 100, 100, g => {
     const im = images.btn_round; if (im?.naturalWidth) g.drawImage(im, 0, 0, 100, 100)
-    g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.beginPath(); g.arc(50, 50, 48, 0, 7); g.fill(); g.globalCompositeOperation = 'source-over'
+    const tintRgb = hex(tint), px = g.getImageData(0, 0, 100 * R, 100 * R), data = px.data
+    for (let y = 0; y < 100 * R; y++) for (let x = 0; x < 100 * R; x++) {
+      const dx = x / R - 50, dy = y / R - 50; if (dx * dx + dy * dy > 48 * 48) continue
+      const i = (y * 100 * R + x) * 4
+      for (let c = 0; c < 3; c++) data[i + c] = data[i + c] * tintRgb[c] / 255
+    }
+    g.putImageData(px, 0, 0)
     if (icon) { const q = images[icon]; if (q?.naturalWidth) g.drawImage(q, 32, 31, 36 * q.naturalWidth / 160, 36 * q.naturalHeight / 160) } else { g.fillStyle = INK; for (const x of [40, 60]) for (const y of [40, 60]) { g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.fill() } }
   })
 }
@@ -63,7 +69,12 @@ function basketFront(tm, img) {
   const k = c.width / 340, p = new Path2D(), edge = [[0, 40], [20, 41], [25, 55], [34, 60], [38, 63], [55, 66], [66, 71], [93, 72], [100, 88], [165, 97], [171, 97], [235, 88], [238, 74], [268, 73], [280, 67], [296, 65], [303, 58], [312, 56], [313, 46], [340, 44], [340, 266], [0, 266]]
   edge.forEach(([x, y], i) => p[i ? 'lineTo' : 'moveTo'](x * k, y * k)); p.closePath()
   for (const x of [131.5, 201.5]) { p.moveTo((x + 36.5) * k, 68 * k); p.ellipse(x * k, 68 * k, 36.5 * k, 41 * k, 0, 0, Math.PI * 2) }
-  g.clip(p); g.drawImage(img, 0, 0); tm.addCanvas('basket_front', c)
+  const mask = document.createElement('canvas'), mg = mask.getContext('2d')
+  mask.width = c.width; mask.height = c.height
+  mg.fillStyle = '#fff'; mg.fill(p)
+  g.drawImage(img, 0, 0)
+  g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0); g.globalCompositeOperation = 'source-over'
+  tm.addCanvas('basket_front', c)
 }
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
 // 将红线团的明暗映射到其他线色，描边保持原样。
