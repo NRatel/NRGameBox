@@ -3,7 +3,7 @@ import { DEFAULTS as FEEL } from './sim.js'
 
 const DEFAULTS = {
   feel: { ...FEEL },
-  visual: { threadWidth: 1, shake: 1, slowmo: true },
+  visual: { threadWidth: 1, shake: 0, slowmo: true },
   audio: { sfx: 0.9, bgm: 0.4 },
 }
 export const cfg = {}

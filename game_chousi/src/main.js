@@ -5,18 +5,19 @@ import { createGame } from './scene.js'
 import panelUrl from './ui/panel.webp'
 import wideUrl from './ui/btn_wide.webp'
 import roundUrl from './ui/btn_round.webp'
+import { swingRope } from './rope.js'
 
 const $ = id => document.getElementById(id)
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const img = {}, keep = []
 const C = 'assets/images/characters/', U = 'assets/images/ui/', B = 'assets/images/backgrounds/'
 const CHARS = ['apple', 'apple_l', 'apple_panic', 'apple_r', 'basket', 'bell', 'bell_l', 'bell_r', 'cat_awake', 'cat_sleep', 'crate', 'cushion', 'egg', 'egg_broken', 'egg_happy', 'egg_l', 'egg_r', 'face_panic', 'face_worry', 'pot', 'pot_l', 'pot_r', 'scissors', 'spider', 'trap', 'trap_pressed']
-const UIS = ['title', 'star', 'hand', 'ic_pause', 'ic_restart', 'ic_home', 'ic_sound', 'ic_music', 'ic_lock', 'ic_progress']
+const UIS = ['title', 'title_cut', 'title_rope', 'star', 'hand', 'ic_pause', 'ic_restart', 'ic_home', 'ic_sound', 'ic_music', 'ic_lock', 'ic_progress']
 const TIPS = {
-  pull: '捏住线团，往外拽', slow: '慢慢抽，快了会甩飞', both: '另一头也能抽', stop: '往哪边猛拽，就往哪边掉', shake: '左右抖一抖，结就开了',
+  pull: '捏住线团，往外拽', slow: '慢慢抽，快了会甩飞', both: '另一头也能抽', stop: '抽哪边的线头，就往哪边掉', shake: '左右抖一抖，结就开了',
   trap: '快抽，把花盆甩过按钮', lock: '红线被蓝线捆住了', scissors: '花盆落地前，剪刀不能掉', mix: '铃铛掉地上，会吵醒猫', cat: '东西砸地上，会吵醒猫', avoid: '别让苹果压到按钮', duo: '蓝线上有个结，先抖开', hint: '试试发亮的这一头', world: '点一下线团，把世界织回来',
 }
-const HELP = { pull: '往外拽，或转着圈绕，都能出线', slow: '转圈稳稳落，猛拽甩出去', both: '两头都能抽，先后不一样', stop: '往哪边猛拽，就往哪边掉', shake: '遇到结，左右抖几下', cat: '东西重重砸地，猫就醒了', avoid: '压到坏笑按钮就得重来', trap: '快抽能把东西甩得更远', lock: '被捆住的线，要先拆外面那根' }
+const HELP = { pull: '往外拽，或转着圈绕，都能出线', slow: '转圈稳稳落，猛拽甩出去', both: '两头都能抽，先后不一样', stop: '抽哪边的线头，就往哪边掉', shake: '遇到结，左右抖几下', cat: '东西重重砸地，猫就醒了', avoid: '压到坏笑按钮就得重来', trap: '快抽能把东西甩得更远', lock: '被捆住的线，要先拆外面那根' }
 const PIC = { '1-1': 'yarnball', '1-2': 'face_worry', '1-3': 'crate', fruit: 'apple', '1-4': 'spider', wire: 'btn_round', chain: 'face_panic', '2-1': 'egg', '2-2': 'bell', '2-3': 'basket', steer: 'apple_l', '2-4': 'cat_sleep', button: 'trap', '3-1': 'pot', '3-2': 'bell_l', '3-3': 'scissors', duo: 'bell_r', '3-4': 'apple_panic', end: 'title' }
 
 let levels = [], scene, game, cur = null, fails = 0, busy = false, tipNow = null, screen = 'loading', token = 0
@@ -90,7 +91,7 @@ const progress = () => levels.find(l => !cleared(l.id)) || levels.find(l => l.id
 
 function showTitle() {
   only('title'); backdrop(0); audio.music('play')
-  thread($('titleThread'), 'M 641 520 C 668 580 706 660 690 760 S 610 890 640 960 S 600 1050 580 1090')
+  hangRope()
 }
 const ROW = 204, TOP = 110, PX = 150
 function showMap() { // 只看不点：一根线从头串到尾，抽到哪关线团就停在哪关
@@ -101,7 +102,7 @@ function showMap() { // 只看不点：一根线从头串到尾，抽到哪关�
   $('mapRoll').style.height = H + 'px'; const svg = $('mapThread').parentNode; svg.setAttribute('viewBox', `0 0 720 ${H}`)
   $('mapSeam').setAttribute('d', end < levels.length - 1 ? path(end, levels.length - 1) : ''); thread($('mapThread'), `M ${PX} -200 L ${path(0, end).slice(2)}`)
   $('patches').innerHTML = levels.map((l, i) => {
-    const can = cleared(l.id) || i === at, n = save.stars[l.id] || 0
+    const can = cleared(l.id) || i === at, n = save.stars[l.id] || (cleared(l.id) ? 1 : 0)
     return `<li class="patch${can ? '' : ' shut'}${i === at ? ' now' : ''}" data-id="${esc(l.id)}" style="top:${y(i)}px"><span class="sq"><img class="pic" alt="" src="${(can ? (img[PIC[l.id]] || img[l.bodies?.[0]?.kind] || img.yarnball) : img.ic_lock).src}">${i === at ? `<img class="ball" alt="" src="${img.yarnball.src}">` : ''}</span><span class="nm">${can ? esc(l.name) : '还没拆到'}${cleared(l.id) && l.goals?.length ? `<span class="st">${[1, 2, 3].map(k => `<img alt="" class="${k <= n ? '' : 'no'}" src="${img.star.src}">`).join('')}</span>` : ''}</span></li>`
   }).join('')
   const done = levels.filter(l => cleared(l.id)).length
@@ -124,11 +125,14 @@ function enter(id, retried = false) {
   $('bPause').hidden = $('bAgain').hidden = !!fin; $('goals').hidden = !!fin; $('shout').className = ''
   scene.open(l, { retried }); goalsUI(l)
   if (l.tip === 'pull' && !cleared(id)) { setTip(null); guideOn() }
-  else if (l.hard || (l.tip && !save.seen[l.tip])) setTip(l.tip === 'shake' ? null : l.tip)
+  else if (l.hard || (l.tip && (fails || !save.seen[l.tip]))) setTip(l.tip === 'shake' ? null : l.tip)
   else setTip(null)
-  if (l.hard && fails >= 3) hint()
+  if (l.solve && fails >= (l.hard ? 3 : 1)) hint() // 教学章失败一次就指路，解谜章三次
 }
-function goalsUI(l) { $('goals').innerHTML = l.goals ? l.goals.map((g, i) => `<div data-i="${i}"><img alt="" src="${img.star.src}">${esc(g.text)}</div>`).join('') : esc(l.name) }
+function goalsUI(l) {
+  $('goals').innerHTML = `<h1>关卡${index(l.id) + 1}-${esc(l.name)}</h1>` + (l.goals || []).map((g, i) => `<div data-i="${i}" class="${g.must ? 'must' : ''}">${g.must ? '目标：' : `<img alt="" src="${img.star.src}">`}${esc(g.text)}${g.type === 'all' ? '<span class="cnt"></span>' : ''}</div>`).join('')
+  const h = $('goals').firstChild; h.style.fontSize = ''; if (h.scrollWidth > h.clientWidth) h.style.fontSize = Math.max(28, Math.floor(38 * h.clientWidth / h.scrollWidth)) + 'px' // 自己起的长名字缩一缩
+}
 const esc = s => String(s ?? '').replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c])
 function setTip(k) { guideOff(); tipNow = k; const t = $('tip'); if (k) { t.textContent = TIPS[k]; t.className = 'on' } else t.className = '' }
 function learn(k) { if (!save.seen[k]) { save.seen[k] = true; commit() } }
@@ -172,7 +176,7 @@ async function onScene(type, d) {
     if (d % 6 === 0 && scene.hint) hint()
   } else if (type === 'goals') {
     if (!cur?.goals) return
-    cur.goals.forEach((g, i) => { const el = $('goals').querySelector(`[data-i="${i}"]`); if (!el) return; const early = ['unbroken', 'cat', 'soft', 'retry', 'hold'].includes(g.type) || (g.type === 'first' && d.log.some(e => e.type === 'release')) || (g.type === 'on' && d.bodies.find(b => b.id === g.b)?.on && g.on !== 'basket'); el.classList.toggle('lost', early && !d.goal(g)) })
+    cur.goals.forEach((g, i) => { const el = $('goals').querySelector(`[data-i="${i}"]`); if (!el) return; if (g.type === 'all') el.lastChild.textContent = ` ${d.bodies.filter(b => d.on(b, g.on)).length}/${d.bodies.length}`; const early = ['unbroken', 'cat', 'soft', 'retry', 'hold'].includes(g.type) || (g.type === 'first' && d.log.some(e => e.type === 'release')) || (g.type === 'on' && d.bodies.find(b => b.id === g.b)?.on && g.on !== 'basket'); el.classList.toggle('lost', (early || d.doom?.g === g || (g.type === 'all' && d.bodies.some(b => b.on === 'floor'))) && !d.goal(g)) })
     if (d.strands.some(s => s.ends.some(e => e.stuck && 'load' in e.stuck)) && tipNow !== 'shake') setTip('shake')
   } else if (type === 'knot') { if (tipNow === 'shake') setTip(null); learn('shake') }
   else if (type === 'locked') { learn('lock'); if (!scene.hint) { setTip('lock'); $('tip').textContent = `先拆${{ red: '红', blue: '蓝', yellow: '黄' }[scene.world.strands[d.by].color] || '上面'}线，它捆着这一根` } }
@@ -190,7 +194,7 @@ async function finish(w) {
     save.cleared[l.id] = true; save.length += len; commit()
     await wait(500); if (my !== token) return; scene.mode = 'rest'; setTip('world'); return
   }
-  const got = (l.goals || []).map(g => w.goal(g)), n = 1 + got.filter(Boolean).length
+  const got = (l.goals || []).map(g => w.goal(g)), n = 1 + (got.length ? Math.round(2 * got.filter(Boolean).length / got.length) : 0)
   save.cleared[l.id] = true; save.length += len; if (l.goals) save.stars[l.id] = Math.max(save.stars[l.id] || 0, n); commit()
   while (guideT) { await wait(100); if (my !== token) return } // 引导的话读完再结算
   audio.hit('win', 0.8); await wait(settings.calm ? 200 : 650); if (my !== token) return
@@ -217,7 +221,8 @@ function resume() { $('pause').hidden = true; if (screen === PLAYSCR && scene.mo
 function toggles() { $('tMusic').classList.toggle('off', !settings.music); $('tSfx').classList.toggle('off', !settings.sfx); $('tCalm').textContent = settings.calm ? '减少晃动：开' : '减少晃动：关' }
 let wipeAsk = false
 const tap = (id, fn) => { $(id).onclick = () => { audio.unlock(); audio.blip(); fn() } }
-const toggle = k => { settings[k] = !settings[k]; commitSettings(); audio.volumes(); document.body.classList.toggle('calm', settings.calm); toggles() }
+const hangRope = () => swingRope($('tail'), $('logo'), $('tBall'), img.title_rope, () => screen === 'title', settings.calm)
+const toggle = k => { settings[k] = !settings[k]; commitSettings(); audio.volumes(); document.body.classList.toggle('calm', settings.calm); toggles(); if (k === 'calm' && screen === 'title') hangRope() }
 tap('bStart', () => start()); tap('bProg', () => wipe(showMap)); tap('bSet', pause); tap('bHome', () => wipe(showTitle)); tap('bReset', () => { if (!busy) $('ask').hidden = false }); tap('askNo', () => { $('ask').hidden = true }); tap('askYes', () => { if (busy) return; wipeSave(); $('ask').hidden = true; wipe(showTitle) }); tap('bPause', pause); tap('bAgain', () => { if (['play', 'rest'].includes(scene.mode)) reweave(0.7) })
 tap('pGo', resume); tap('pMap', () => wipe(showTitle)); tap('tMusic', () => toggle('music')); tap('tSfx', () => toggle('sfx')); tap('tCalm', () => toggle('calm'))
 tap('pWipe', () => { if (!wipeAsk) { wipeAsk = true; $('pWipe').textContent = '真的清空？再点一次'; return } wipeSave(); $('pause').hidden = true; showTitle() })

@@ -45,7 +45,7 @@ export class Play extends Phaser.Scene {
   open(level, { retried = false } = {}) {
     this.close(); this.level = level
     const w = this.world = new World(this.level, cfg.feel); w.retried = retried
-    this.mode = 'play'; this.slow = 0; this.combo = 0; this.lastPop = -99; this.popped = 0; this.heat = 0; this.shakeV = 0; this.frames = []; this.tick = 0; this.ends = 0; this.hint = null; this.flow = null; this.crit = 0; this.fin = 0
+    this.mode = 'play'; this.slow = 0; this.combo = 0; this.lastPop = -99; this.popped = 0; this.heat = 0; this.shakeV = 0; this.shakeT = 0; this.cameras.main.setScroll(this.cx, this.cy); this.frames = []; this.tick = 0; this.ends = 0; this.hint = null; this.flow = null; this.crit = 0; this.fin = 0
     this.total = w.strands.reduce((n, s) => n + s.total * s.S, 0)
     for (const s of w.strands) if (s.map) {
       const get = (c, r) => s.map.get(c + ',' + r) ?? -1
@@ -54,11 +54,12 @@ export class Play extends Phaser.Scene {
     for (const q of w.statics) {
       const im = this.add.image(q.x, FLOOR, q.kind === 'cat' ? 'cat_sleep' : q.kind).setOrigin(0.5, 1).setDepth(q.kind === 'basket' ? 7 : 5)
       const k = Math.max(q.w / im.width, q.h / im.height); im.base = [k, k]; im.sq = 0; im.sv = 0; im.q = q; q.view = im; this.sprites.push(im)
+      if (q.kind === 'basket' && this.textures.exists('basket_front')) { q.front = this.add.image(q.x, FLOOR, 'basket_front').setOrigin(0.5, 1).setDepth(8.5); this.sprites.push(q.front) }
     }
     for (const b of w.bodies) {
       const L = LOOK[b.kind], key = b.kind === 'button' && level.final ? 'button_' + b.id : b.kind
       const im = this.add.image(b.x, b.y, key).setOrigin(0.5, L.ay).setDepth(b.kind === 'crate' ? 6 : level.strands.some(s => s.catch) ? 9 : 20)
-      const k = L.w * b.r / im.width; im.base = [k, k]; im.sq = 0; im.sv = 0; b.view = im; this.sprites.push(im)
+      const k = L.w * b.r / im.width; im.base = [k, k]; im.sq = 0; im.sv = 0; b.view = im; b.depth = im.depth; this.sprites.push(im)
     }
     this.ropes = w.links.map(l => ({ l, at: null }))
     this.faces = (level.faces || []).filter(f => w.strands[f.s]?.map && w.strands[f.s].ref(f.at) !== undefined).map(f => {
@@ -108,10 +109,20 @@ export class Play extends Phaser.Scene {
     if (this.mode === 'pause' || this.mode === 'idle') return
     this.acc += f * (this.slow > 0 ? 0.22 : 1); if (this.slow > 0) this.slow -= dt
     let n = 0; while (this.acc >= 1 && n < 4) { this.acc--; n++; this.stepOnce() } if (n === 4) this.acc = 0
-    this.shakeV *= 0.86 ** f; const q = this.shakeV; this.cameras.main.setScroll(this.cx + (Math.random() - 0.5) * q, this.cy + (Math.random() - 0.5) * q)
+    this.shakeV *= 0.88 ** f; if (this.shakeV < 0.2) this.shakeV = 0; this.shakeT = this.shakeV ? this.shakeT + f : 0
+    this.cameras.main.setScroll(this.cx, this.cy + Math.sin(this.shakeT * 0.6) * this.shakeV * 0.5) // 只上下沉一下，不乱抖
+    this.blend(this.acc)
+  }
+  // 屏幕刷新和物理步长对不齐时，画在两步之间，免得一顿一顿
+  things() { const w = this.world, a = []; for (const s of w.strands) for (const n of s.nodes) a.push(n); for (const b of w.bodies) a.push(b); return a }
+  blend(k) {
+    const all = this.things(); k = clamp(k, 0, 1)
+    for (const p of all) { p.rx = p.x; p.ry = p.y; p.rpx = p.px; if (p.ox === undefined) continue; const dx = (p.ox - p.x) * (1 - k); p.x += dx; p.px += dx; p.y += (p.oy - p.y) * (1 - k); if (p.rot !== undefined) { p.rr = p.rot; p.rot += (p.or - p.rot) * (1 - k) } }
     this.draw()
+    for (const p of all) { p.x = p.rx; p.y = p.ry; p.px = p.rpx; if (p.rr !== undefined) { p.rot = p.rr; p.rr = undefined } }
   }
   stepOnce() {
+    for (const p of this.things()) { p.ox = p.x; p.oy = p.y; p.or = p.rot }
     const w = this.world; w.step(); this.tick++; this.heat *= 0.93; if (this.crit > 0) this.crit--
     if (this.tick % 4 === 0) { this.frames.push(w.snapshot()); if (this.frames.length > 900) this.frames = this.frames.filter((_, i) => i % 2 === 0) }
     for (const s of this.sprites) if (s.base) { s.sv += -s.sq * 0.22; s.sv *= 0.8; s.sq += s.sv }
@@ -221,12 +232,14 @@ export class Play extends Phaser.Scene {
         const hx = this.held && this.mode === 'play' && !b.on ? this.held.chain.at(-1).x - b.x : 0, air = !b.holds.length && !b.on ? (b.x - b.px) * 60 : 0, d = hx || air, k = b.kind + (d > 70 ? '_r' : d < -70 ? '_l' : '')
         if (v.texture.key !== k && this.textures.exists(k)) v.setTexture(k)
       }
+      const into = !this.fin && !b.holds.length && w.statics.some(q => q.kind === 'basket' && Math.abs(b.x - q.x) < q.w / 2 && b.y > FLOOR - q.h - b.r - q.w * 0.2), dp = into ? 8 : b.depth
+      if (v.depth !== dp) v.setDepth(dp)
       v.setPosition(b.x, b.y + (this.fin ? Math.max(0, this.fin * 1.5 - (b.i % 4) * 0.14) ** 2 * 700 : 0)); v.rotation = b.state === 'broken' ? 0 : b.kind === 'title' && b.fixed ? 0 : b.rot + nervous + (still ? 0 : 0); v.scaleX = v.base[0] * (1 - v.sq * 0.8) * (b.state === 'broken' ? 1.5 : 1); v.scaleY = v.base[1] * (1 + v.sq) * (b.state === 'broken' ? 1.5 : 1)
     }
     for (const q of w.statics) {
       const v = q.view, br = q.kind === 'cat' && !q.awake ? Math.sin(t / 620) * 0.025 : 0; this.pShadow.put('shadow', q.x, FLOOR + 2, 0, q.w / 118, 0.62)
       if (this.mode === 'rewind') { const k = q.kind === 'cat' ? (q.awake ? 'cat_awake' : 'cat_sleep') : q.kind === 'trap' ? (q.pressed ? 'trap_pressed' : 'trap') : null; if (k && v.texture.key !== k) v.setTexture(k) }
-      v.scaleX = v.base[0] * (1 - v.sq * 0.7); v.scaleY = v.base[1] * (1 + v.sq + br)
+      v.scaleX = v.base[0] * (1 - v.sq * 0.7); v.scaleY = v.base[1] * (1 + v.sq + br); if (q.front) q.front.setPosition(v.x, v.y).setScale(v.scaleX, v.scaleY)
     }
     for (const f of this.faces) {
       const im = f.im, panic = this.heat > 5 || this.crit > 0 || f.s.run
@@ -257,6 +270,6 @@ export class Play extends Phaser.Scene {
 }
 export function createGame(images, on) {
   const scene = new Play(images, on)
-  const game = new Phaser.Game({ type: Phaser.AUTO, parent: 'game', width: W * DPR, height: H * DPR, zoom: 1 / DPR, transparent: true, banner: false, audio: { noAudio: true }, input: { mouse: false, touch: false, keyboard: false }, render: { roundPixels: false, antialias: true, powerPreference: 'high-performance' }, scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }, scene })
+  const game = new Phaser.Game({ type: Phaser.AUTO, parent: 'game', width: W * DPR, height: H * DPR, zoom: 1 / DPR, transparent: true, banner: false, audio: { noAudio: true }, input: { mouse: false, touch: false, keyboard: false }, render: { pixelArt: false, roundPixels: false, antialias: true, antialiasGL: true, powerPreference: 'high-performance' }, scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }, scene })
   return { game, scene }
 }

@@ -15,7 +15,7 @@
     } },
     "visual": { "type": "object", "x-label": "画面", "x-order": 2, "properties": {
       "threadWidth": { "type": "number", "default": 1, "minimum": 0.7, "maximum": 1.5, "x-control": "slider", "x-step": 0.05, "x-label": "线的粗细", "x-order": 1 },
-      "shake": { "type": "number", "default": 1, "minimum": 0, "maximum": 2, "x-control": "slider", "x-step": 0.1, "x-label": "镜头震动", "x-order": 2 },
+      "shake": { "type": "number", "default": 0, "minimum": 0, "maximum": 2, "x-control": "slider", "x-step": 0.1, "x-label": "镜头震动", "x-order": 2 },
       "slowmo": { "type": "boolean", "default": true, "x-control": "toggle", "x-label": "塌前慢放", "x-order": 3 }
     } },
     "audio": { "type": "object", "x-label": "声音", "x-order": 3, "properties": {

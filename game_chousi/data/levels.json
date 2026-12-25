@@ -3,7 +3,7 @@
  "levels": [
   {
    "id": "1-1",
-   "name": "松了一针",
+   "name": "拆掉小毯子",
    "ch": 1,
    "tip": "pull",
    "faces": [
@@ -49,7 +49,7 @@
   },
   {
    "id": "1-2",
-   "name": "旧毛衣",
+   "name": "拆掉旧毛衣",
    "ch": 1,
    "faces": [
     {
@@ -161,7 +161,7 @@
   },
   {
    "id": "1-3",
-   "name": "捆太紧了",
+   "name": "拆掉捆箱绳",
    "ch": 1,
    "strands": [
     {
@@ -436,7 +436,7 @@
   },
   {
    "id": "fruit",
-   "name": "一兜果子",
+   "name": "拆掉果子兜",
    "ch": 1,
    "strands": [
     {
@@ -499,15 +499,21 @@
    "statics": [
     {
      "kind": "basket",
-     "x": 360,
-     "w": 290,
-     "h": 150
+     "x": 440,
+     "w": 350
+    }
+   ],
+   "goals": [
+    {
+     "type": "all",
+     "on": "basket",
+     "text": "苹果都进篮子"
     }
    ]
   },
   {
    "id": "1-4",
-   "name": "角落的网",
+   "name": "拆掉蜘蛛网",
    "ch": 1,
    "strands": [
     {
@@ -576,7 +582,7 @@
   },
   {
    "id": "wire",
-   "name": "嘣嘣嘣",
+   "name": "拆掉铁丝网",
    "ch": 1,
    "strands": [
     {
@@ -649,7 +655,7 @@
   },
   {
    "id": "chain",
-   "name": "一扯一串",
+   "name": "拆掉一整串",
    "ch": 1,
    "faces": [
     {
@@ -816,7 +822,7 @@
   },
   {
    "id": "2-1",
-   "name": "软着陆",
+   "name": "让鸡蛋软着陆",
    "ch": 2,
    "tip": "slow",
    "strands": [
@@ -865,16 +871,24 @@
      "y": 440
     }
    ],
+   "solve": [
+    [
+     0,
+     1
+    ]
+   ],
+   "hint": "往软垫那边，慢慢抽",
    "statics": [
     {
      "kind": "cushion",
-     "x": 400,
-     "w": 150,
-     "h": 82
+     "x": 515,
+     "w": 330,
+     "h": 150
     }
    ],
    "goals": [
     {
+     "must": true,
      "type": "on",
      "b": "egg",
      "on": "cushion",
@@ -888,7 +902,7 @@
   },
   {
    "id": "2-2",
-   "name": "先掉哪个",
+   "name": "挑一头先拆",
    "ch": 2,
    "tip": "both",
    "faces": [
@@ -971,6 +985,13 @@
      }
     }
    ],
+   "solve": [
+    [
+     0,
+     1
+    ]
+   ],
+   "hint": "抽右边的线头，苹果先掉",
    "statics": [
     {
      "kind": "cushion",
@@ -979,6 +1000,7 @@
    ],
    "goals": [
     {
+     "must": true,
      "type": "first",
      "b": "apple",
      "text": "苹果先掉"
@@ -992,7 +1014,7 @@
   },
   {
    "id": "2-3",
-   "name": "死疙瘩",
+   "name": "解开死疙瘩",
    "ch": 2,
    "tip": "shake",
    "faces": [
@@ -1072,29 +1094,37 @@
      }
     }
    ],
+   "solve": [
+    [
+     0,
+     1
+    ]
+   ],
+   "hint": "往篮子那边猛拽",
    "statics": [
     {
      "kind": "basket",
-     "x": 135,
-     "w": 220
+     "x": 175,
+     "w": 310
     }
    ],
    "goals": [
     {
-     "type": "knots",
-     "text": "抖开两个结"
-    },
-    {
+     "must": true,
      "type": "on",
      "b": "bell",
      "on": "basket",
      "text": "铃铛进篮子"
+    },
+    {
+     "type": "knots",
+     "text": "抖开两个结"
     }
    ]
   },
   {
    "id": "steer",
-   "name": "歪一点",
+   "name": "往一边拆歪",
    "ch": 2,
    "tip": "stop",
    "strands": [
@@ -1144,15 +1174,23 @@
      "y": 440
     }
    ],
+   "solve": [
+    [
+     0,
+     0
+    ]
+   ],
+   "hint": "抽左边的线头",
    "statics": [
     {
      "kind": "basket",
-     "x": 170,
-     "w": 290
+     "x": 195,
+     "w": 330
     }
    ],
    "goals": [
     {
+     "must": true,
      "type": "on",
      "b": "apple",
      "on": "basket",
@@ -1216,11 +1254,18 @@
      "y": 440
     }
    ],
+   "solve": [
+    [
+     0,
+     0
+    ]
+   ],
+   "hint": "抽左边的线头，躲开猫",
    "statics": [
     {
      "kind": "basket",
-     "x": 200,
-     "w": 250
+     "x": 170,
+     "w": 300
     },
     {
      "kind": "cat",
@@ -1229,6 +1274,7 @@
    ],
    "goals": [
     {
+     "must": true,
      "type": "cat",
      "text": "猫还在睡"
     },
@@ -1246,7 +1292,7 @@
    "ch": 3,
    "hard": true,
    "tip": "avoid",
-   "hint": "往软垫那边抽",
+   "hint": "抽软垫那边的线头",
    "strands": [
     {
      "type": "knit",
@@ -1303,17 +1349,18 @@
     },
     {
      "kind": "cushion",
-     "x": 500,
-     "w": 300,
+     "x": 515,
+     "w": 330,
      "h": 150
     }
    ],
    "goals": [
     {
+     "must": true,
      "type": "on",
      "b": "apple",
      "on": "cushion",
-     "text": "苹果落上软垫"
+     "text": "苹果落软垫，别碰按钮"
     },
     {
      "type": "retry",
@@ -1405,10 +1452,11 @@
    ],
    "goals": [
     {
+     "must": true,
      "type": "on",
      "b": "pot",
      "on": "cushion",
-     "text": "花盆落上软垫"
+     "text": "花盆落软垫，别碰按钮"
     },
     {
      "type": "retry",
@@ -1424,10 +1472,11 @@
   },
   {
    "id": "3-2",
-   "name": "蓝压红",
+   "name": "解开蓝压红",
    "ch": 3,
    "hard": true,
    "tip": "lock",
+   "hint": "先拆蓝线，再抽左边的红线",
    "strands": [
     {
      "type": "knit",
@@ -1436,7 +1485,7 @@
      "mat": "wool",
      "color": "red",
      "x": 360,
-     "y": 520,
+     "y": 560,
      "cols": 15,
      "rows": 3,
      "dx": 36,
@@ -1472,7 +1521,7 @@
      "mat": "wool",
      "color": "blue",
      "x": 215,
-     "y": 215,
+     "y": 232,
      "cols": 9,
      "rows": 7,
      "dx": 36,
@@ -1515,7 +1564,7 @@
      "kind": "bell",
      "id": "bell",
      "x": 360,
-     "y": 580
+     "y": 620
     }
    ],
    "statics": [
@@ -1533,16 +1582,17 @@
     },
     {
      "kind": "basket",
-     "x": 155,
-     "w": 250
+     "x": 170,
+     "w": 280
     }
    ],
    "goals": [
     {
+     "must": true,
      "type": "on",
      "b": "bell",
      "on": "basket",
-     "text": "铃铛进篮子"
+     "text": "铃铛进篮子，别碰按钮"
     },
     {
      "type": "retry",
@@ -1562,10 +1612,11 @@
   },
   {
    "id": "3-3",
-   "name": "剪刀口",
+   "name": "躲开剪刀口",
    "ch": 3,
    "hard": true,
    "tip": "scissors",
+   "hint": "抽右边，往软垫那边拽",
    "rules": [
     {
      "type": "order",
@@ -1658,9 +1709,10 @@
    ],
    "goals": [
     {
+     "must": true,
      "type": "soft",
      "b": "pot",
-     "text": "花盆轻轻落"
+     "text": "花盆先掉，轻轻落"
     },
     {
      "type": "retry",
@@ -1676,10 +1728,11 @@
   },
   {
    "id": "duo",
-   "name": "一环扣一环",
+   "name": "解开连环扣",
    "ch": 3,
    "hard": true,
    "tip": "duo",
+   "hint": "先拆蓝线，再往篮子那边拽",
    "strands": [
     {
      "type": "knit",
@@ -1688,7 +1741,7 @@
      "mat": "wool",
      "color": "red",
      "x": 360,
-     "y": 520,
+     "y": 565,
      "cols": 15,
      "rows": 3,
      "dx": 36,
@@ -1724,7 +1777,7 @@
      "mat": "wool",
      "color": "blue",
      "x": 505,
-     "y": 183,
+     "y": 230,
      "cols": 9,
      "rows": 8,
      "dx": 36,
@@ -1773,7 +1826,7 @@
      "kind": "bell",
      "id": "bell",
      "x": 360,
-     "y": 580
+     "y": 625
     }
    ],
    "statics": [
@@ -1791,16 +1844,17 @@
     },
     {
      "kind": "basket",
-     "x": 555,
-     "w": 270
+     "x": 532,
+     "w": 316
     }
    ],
    "goals": [
     {
+     "must": true,
      "type": "on",
      "b": "bell",
      "on": "basket",
-     "text": "铃铛进篮子"
+     "text": "铃铛进篮子，别碰按钮"
     },
     {
      "type": "retry",
@@ -1820,10 +1874,11 @@
   },
   {
    "id": "3-4",
-   "name": "一团乱麻",
+   "name": "拆掉一团乱麻",
    "ch": 3,
    "hard": true,
    "tip": "mix",
+   "hint": "黄线往左拽，铃铛进篮子",
    "strands": [
     {
      "type": "knit",
@@ -1878,7 +1933,7 @@
      "mat": "wool",
      "color": "blue",
      "x": 195,
-     "y": 215,
+     "y": 226,
      "cols": 8,
      "rows": 8,
      "dx": 36,
@@ -1981,18 +2036,21 @@
     },
     {
      "kind": "basket",
-     "x": 385,
-     "w": 240
+     "x": 415,
+     "w": 292
     },
     {
      "kind": "cat",
-     "x": 606
+     "x": 636,
+     "w": 150,
+     "h": 118
     }
    ],
    "goals": [
     {
+     "must": true,
      "type": "cat",
-     "text": "猫还在睡"
+     "text": "别吵醒猫，别碰按钮"
     },
     {
      "type": "retry",
@@ -2016,7 +2074,7 @@
   },
   {
    "id": "end",
-   "name": "最后一根线",
+   "name": "拆掉最后一根线",
    "ch": 4,
    "final": true,
    "strands": [

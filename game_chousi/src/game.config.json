@@ -1,5 +1,5 @@
 {
   "feel": { "gravity": 0.45, "damping": 0.982, "slackMul": 1, "runMul": 1, "runSpeed": 1, "follow": 0.55, "shakes": 3, "fling": 1, "momentum": 1 },
-  "visual": { "threadWidth": 1, "shake": 1, "slowmo": true },
+  "visual": { "threadWidth": 1, "shake": 0, "slowmo": true },
   "audio": { "sfx": 0.9, "bgm": 0.4 }
 }

@@ -45,6 +45,7 @@ export function buildTextures(tm, images) {
     make(tm, 'lint_' + k, 16, 8, g => { g.strokeStyle = p.base; g.lineWidth = 4; g.lineCap = 'round'; g.beginPath(); g.moveTo(3, 5); g.quadraticCurveTo(8, 0, 13, 5); g.stroke() })
     ball(tm, 'ball_' + k, images.yarnball, p)
   }
+  basketFront(tm, images.basket)
   make(tm, 'dust', 32, 32, g => { g.fillStyle = '#fff3dc'; g.beginPath(); g.arc(16, 16, 14, 0, 7); g.fill() })
   make(tm, 'burst', 260, 260, (g, w) => { g.strokeStyle = '#fff3dc'; g.lineCap = 'round'; for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283, q = i % 2 ? 92 : 80; g.lineWidth = i % 2 ? 7 : 10; g.beginPath(); g.moveTo(w / 2 + Math.cos(a) * q, w / 2 + Math.sin(a) * q); g.lineTo(w / 2 + Math.cos(a) * 118, w / 2 + Math.sin(a) * 118); g.stroke() } })
   make(tm, 'shadow', 128, 32, g => { g.fillStyle = 'rgba(40,8,32,.30)'; g.beginPath(); g.ellipse(64, 16, 62, 14, 0, 0, 7); g.fill() })
@@ -54,6 +55,15 @@ export function buildTextures(tm, images) {
     g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.beginPath(); g.arc(50, 50, 48, 0, 7); g.fill(); g.globalCompositeOperation = 'source-over'
     if (icon) { const q = images[icon]; if (q?.naturalWidth) g.drawImage(q, 32, 31, 36 * q.naturalWidth / 160, 36 * q.naturalHeight / 160) } else { g.fillStyle = INK; for (const x of [40, 60]) for (const y of [40, 60]) { g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.fill() } }
   })
+}
+// 篮子的前半层：前沿、篮身和眼睛；掉进去的东西夹在它和整张篮子之间
+function basketFront(tm, img) {
+  if (tm.exists('basket_front') || !img?.naturalWidth) return
+  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = img.naturalWidth; c.height = img.naturalHeight
+  const k = c.width / 340, p = new Path2D(), edge = [[0, 40], [20, 41], [25, 55], [34, 60], [38, 63], [55, 66], [66, 71], [93, 72], [100, 88], [165, 97], [171, 97], [235, 88], [238, 74], [268, 73], [280, 67], [296, 65], [303, 58], [312, 56], [313, 46], [340, 44], [340, 266], [0, 266]]
+  edge.forEach(([x, y], i) => p[i ? 'lineTo' : 'moveTo'](x * k, y * k)); p.closePath()
+  for (const x of [131.5, 201.5]) { p.moveTo((x + 36.5) * k, 68 * k); p.ellipse(x * k, 68 * k, 36.5 * k, 41 * k, 0, 0, Math.PI * 2) }
+  g.clip(p); g.drawImage(img, 0, 0); tm.addCanvas('basket_front', c)
 }
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
 // 将红线团的明暗映射到其他线色，描边保持原样。

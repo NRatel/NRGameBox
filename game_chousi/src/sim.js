@@ -1,4 +1,4 @@
-// 抽丝物理核心：纯逻辑，不依赖画面，可在 Node 中运行自动试玩。
+// 拆个毛物理核心：纯逻辑，不依赖画面，可在 Node 中运行自动试玩。
 export const W = 720, H = 1280, FLOOR = 1170
 export const MATS = {
   wool: { slack: 9, run: 0.28, max: 3, gear: 0.5, every: 5, width: 15 },
@@ -80,7 +80,7 @@ function buildStrand(d) {
     if (d.pins === 'all') for (const i of s.at) s.nodes[i].pin = true
   }
   if (Array.isArray(d.pins)) for (const v of d.pins) { const i = s.ref(v); if (i !== undefined) s.nodes[i].pin = true }
-  s.total = s.nodes.length
+  s.total = s.nodes.length; s.hung = s.nodes.some(n => n.pin)
   const dist = (i, j) => Math.hypot(s.nodes[i].x - s.nodes[j].x, s.nodes[i].y - s.nodes[j].y)
   s.rest = []; for (let i = 0; i < s.total - 1; i++) s.rest.push(Math.max(4, dist(i, i + 1)))
   s.cross = s.cross.map(([a, b]) => [a, b, Math.max(3, dist(a, b))])
@@ -100,8 +100,9 @@ function buildStrand(d) {
 
 export class World {
   constructor(level, cfg = {}) {
-    this.cfg = { ...DEFAULTS, ...cfg }; this.level = level; this.t = 0; this.events = []; this.log = []; this.failed = null; this.done = false; this.endT = 0
+    this.cfg = { ...DEFAULTS, ...cfg }; this.level = level; this.t = 0; this.events = []; this.log = []; this.failed = null; this.doom = null; this.done = false; this.endT = 0
     this.statics = (level.statics || []).map((d, i) => ({ ...STATIC[d.kind], ...d, i, awake: false, pressed: false }))
+    for (const q of this.statics) if (q.kind === 'basket') q.h = Math.max(q.h, q.w * 0.52) // 篮口高度跟着画面走
     this.strands = level.strands.map(buildStrand)
     this.strands.forEach((s, i) => { s.i = i })
     this.locks = (level.locks || []).filter(l => this.strands[l.s] && this.strands[l.by]).map(l => ({ s: this.strands[l.s], i: this.strands[l.s].ref(l.at), by: this.strands[l.by], bi: this.strands[l.by].ref(l.byAt), warned: 0 })).filter(l => l.i !== undefined && l.bi !== undefined)
@@ -224,6 +225,7 @@ export class World {
       if (p.y > FLOOR - 4) { p.y = FLOOR - 4; p.px = p.x - (p.x - p.px) * 0.5 }
       p.x = Math.max(8, Math.min(W - 8, p.x))
     }
+    if (!this.quiet) for (const s of this.strands) for (let i = s.lo; i <= s.hi; i++) { const p = s.nodes[i]; if (p.y > FLOOR - 4 && !p.pin) { p.y = FLOOR - 4; p.px = p.x - (p.x - p.px) * 0.5 } } // 布也落在地上，不会沉下去
     if (!this.quiet) this.unravel()
     for (const b of this.bodies) {
       if (b.fixed) continue
@@ -250,32 +252,37 @@ export class World {
       for (const q of this.statics) {
         const top = FLOOR - q.h, L = q.x - q.w / 2, R = q.x + q.w / 2
         if (q.kind === 'basket') {
-          if (b.x > L + 8 && b.x < R - 8 && b.y > top - b.r) { if (b.inside !== q && b.y > top) { b.inside = q; this.emit('basket', { b: b.id }) } }
-          if (b.inside === q) { b.x = Math.max(L + b.r * 0.8, Math.min(R - b.r * 0.8, b.x)); this.land(b, top + 12, q, n) }
+          const rest = top - q.h * 0.15, side = Math.min(q.w / 2, b.r + q.w * 0.07) // 堆在篮口，露出半张脸；左右不许戳出篮壁
+          if (b.x > L + 8 && b.x < R - 8 && b.inside !== q && b.y > rest) { b.inside = q; this.emit('basket', { b: b.id }) }
+          if (b.inside === q) { const dx = (Math.max(L + side, Math.min(R - side, b.x)) - b.x) * 0.03; b.x += dx; b.px += dx; this.land(b, rest, q, n) }
           if (b.inside === q || (b.x > L + 8 && b.x < R - 8)) continue
         }
         const cx = Math.max(L, Math.min(R, b.x)), cy = Math.max(top, Math.min(FLOOR, b.y)), dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy)
         if (d < b.r) {
-          if (b.y < top + 8 || d < 0.01) this.land(b, top - (d < 0.01 ? b.r : Math.sqrt(Math.max(0, b.r * b.r - dx * dx))), q, n)
-          else { b.x = cx + dx / d * b.r; b.y = cy + dy / d * b.r; this.contact(b, q, Math.hypot(b.x - b.px, b.y - b.py)) }
+          if (b.y < top + 8 || d < 0.01) {
+            const off = b.x < L ? -1 : b.x > R ? 1 : 0, y = top - (d < 0.01 ? b.r : Math.sqrt(Math.max(0, b.r * b.r - dx * dx)))
+            if (b.y > y) { this.land(b, y, q, n, !!off); const roll = off || (q.kind === 'basket' ? (b.x < q.x ? 1 : -1) : 0); b.px -= roll * 0.5 } // 搭在边沿上站不住，重心在哪边就往哪边滑
+          }
+          else { b.x = cx + dx / d * b.r; b.y = cy + dy / d * b.r; this.contact(b, q, Math.hypot(b.x - b.px, b.y - b.py), true) }
         }
       }
       this.land(b, FLOOR - b.r, null, n)
       if (b.x < b.r) { b.x = b.r; b.px = b.x + (b.x - b.px) * 0.3 } if (b.x > W - b.r) { b.x = W - b.r; b.px = b.x + (b.x - b.px) * 0.3 }
     }
   }
-  land(b, y, q, n) {
+  land(b, y, q, n, side) {
     if (b.y <= y) return
     const v = b.y - b.py; b.y = y; b.touch = true
     if (n < 11 && b.stepT === this.t) return
-    b.stepT = this.t; this.contact(b, q, v)
+    b.stepT = this.t; this.contact(b, q, v, side)
     const soft = q && (q.kind === 'cushion' || q.kind === 'basket')
     b.py = b.y + (v > 5 ? v * (soft ? 0.12 : 0.28) : 0); b.px = b.x - (b.x - b.px) * (soft ? 0.6 : 0.88)
   }
-  contact(b, q, v) {
+  contact(b, q, v, side) {
     const kind = q ? q.kind : 'floor'
     const soft = kind === 'cushion' || kind === 'basket', power = v * (soft ? 0.32 : 1)
-    if (!b.on) { b.on = kind; this.emit('land', { b: b.id, on: kind, v: power, x: b.x }) }
+    if (!b.on && !b.holds.length && !(side && soft)) { b.on = kind; // 只擦到篮子外沿、软垫侧面，不算落上去
+      this.emit('land', { b: b.id, on: kind, v: power, x: b.x }) }
     if (q && q.kind === 'trap' && !q.pressed && !b.holds.length) { q.pressed = true; this.emit('trap', { b: b.id }); this.fail('按钮被压到了') }
     if (this.quiet || (v < 3 && b.hit)) return
     if (this.t - (b.hitT || -99) < 8) return
@@ -316,6 +323,7 @@ export class World {
         if (e.chain.length > s.min && D < (e.chain.length - 1) * s.S) this.wind(e)
         if (!s.run && this.left(s) <= s.total * Math.min(0.6, (s.def.run ?? m.run) * c.runMul * (1 + 0.5 * this.mo * c.momentum)) && s.knots.every(k => k.done || this.popped(s, k.i))) { s.run = { e, t: 0 }; this.emit('critical', { s: s.i }) }
       }
+      this.fallen(s)
       if (s.run && s.lo <= s.hi) {
         s.run.t++; const every = Math.max(1, Math.round((s.mat.every + 3 - s.run.t / 10) / c.runSpeed))
         if (s.run.t > 14 && s.run.t % every === 0) { const n = s.run.t > 90 ? (s.run.chained ? 3 : 2) : 1; for (let k = 0; k < n; k++) { const b = this.blocked(s, s.run.e); if (b) break; this.pop(s, s.run.e, true) } }
@@ -323,25 +331,61 @@ export class World {
     }
     for (const s of this.strands) if (s.lo > s.hi) for (const e of s.ends) { if (e.on && e.chain.length > 2) { this.wind(e); if (e.chain.length > 60) this.wind(e) } }
   }
-  fail(why) { if (!this.failed && !this.quiet && this.level.hard) { this.failed = why; this.emit('fail', { why }) } }
+  // 钉子全脱、整块布掉下来：没东西绷着就抽不动了，停手片刻自己散开，不能僵在那里
+  fallen(s) {
+    if (s.lo > s.hi || s.run || !s.hung) return
+    for (let i = s.lo; i <= s.hi; i++) if (s.nodes[i].pin) return
+    if (this.bodies.some(b => b.fixed && b.holds.some(h => h.s === s))) return
+    s.down = (s.down || 0) + 1
+    if (s.down < 45 || this.t - this.popT < 40) return
+    for (const k of s.knots) if (!k.done && !this.popped(s, k.i)) { k.done = true; k.forced = true }
+    const e = s.ends.find(q => q.held) || s.ends.filter(q => q.on).sort((a, b) => (b.freeT || 0) - (a.freeT || 0))[0]
+    if (e) { s.run = { e, t: 0 }; this.emit('critical', { s: s.i }) }
+  }
+  // 先记下“没做到”，等手松开、掉下来的东西都停稳，再真正判失败
+  fail(why, g) { if (!this.failed && !this.doom && !this.quiet && (g || this.level.hard)) this.doom = { why, g, t: this.t, still: 0 } }
+  settle() {
+    const d = this.doom; if (d.g && this.goal(d.g)) { this.doom = null; return } // 在篮沿上弹了一下又进去了
+    const moving = this.bodies.some(b => !b.fixed && !b.holds.length && this.t - (b.net ?? -99) > 10 && Math.hypot(b.x - b.px, b.y - b.py) >= 0.9)
+    d.still = moving ? 0 : d.still + 1
+    const held = this.strands.some(s => s.ends.some(e => e.held))
+    if (d.still > (held ? 60 : 18) || this.t - d.t > 200) { this.failed = d.why; this.emit('fail', { why: d.why }) } // 一直不松手，也只多等一秒
+  }
   judge() {
     if (this.done || this.failed) return
+    if (this.doom) { this.settle(); return }
     for (const r of this.level.rules || []) if (r.type === 'order') {
       const a = this.bodies.find(b => b.id === r.first), b = this.bodies.find(q => q.id === r.then)
       if (a && b && b.released && !a.released) { this.fail(r.why); return }
     }
+    for (const g of this.level.goals || []) if (g.must && this.lost(g)) { this.fail(this.missed(g), g); return }
     if (this.strands.every(s => s.lo > s.hi)) {
       if (!this.endT) this.endT = this.t
       const still = this.bodies.every(b => Math.hypot(b.x - b.px, b.y - b.py) < 0.9), k = this.t - this.endT
-      if ((k > 55 && still) || k > 260) { this.done = true; this.emit('done') }
+      if ((k > 55 && still) || k > 260) {
+        const g = (this.level.goals || []).find(q => q.must && !this.goal(q)); if (g) { this.fail(this.missed(g), g); return }
+        this.done = true; this.emit('done')
+      }
     }
   }
+  // 过关目标已经救不回来了：不用等全拆完
+  lost(g) {
+    const b = g.b && this.bodies.find(q => q.id === g.b)
+    if (g.type === 'on') return !!b?.on && !this.goal(g)
+    if (g.type === 'all') return this.bodies.some(q => q.on && !this.on(q, g.on))
+    if (g.type === 'knots') return this.strands.some(s => s.knots.some(k => k.done && k.forced))
+    if (g.type === 'first') return this.log.some(e => e.type === 'release') && !this.goal(g)
+    return ['cat', 'soft', 'unbroken'].includes(g.type) && !this.goal(g)
+  }
+  missed(g) { return { on: g.on === 'basket' ? '没进篮子' : '没落上软垫', first: '先掉错了', cat: '猫被吵醒了', soft: '摔得太重了', unbroken: '摔碎了', knots: '结没抖开', hold: '中途松手了' }[g.type] || '没做到' }
+  on(b, where) { return where === 'basket' ? !!b.inside : b.on === where }
   goal(g) {
     const b = g.b && this.bodies.find(q => q.id === g.b)
     if (g.b && !b) return true
     switch (g.type) {
       case 'unbroken': return b.state !== 'broken'
-      case 'on': return g.on === 'basket' ? !!b.inside : b.on === g.on
+      case 'on': return this.on(b, g.on)
+      case 'all': return this.bodies.every(q => this.on(q, g.on))
       case 'soft': return (b.hit || 0) < (g.v || 13)
       case 'first': { const l = this.log.filter(e => e.type === 'release'); return l.length > 0 && l[0].b === g.b }
       case 'cat': return this.statics.filter(q => q.kind === 'cat').every(q => !q.awake)

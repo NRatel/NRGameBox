@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>抽丝</title>
+<title>拆个毛</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./src/style.css">
 
@@ -915,13 +915,14 @@
   <section id="loading" class="screen" hidden>
     <svg class="thread" viewBox="0 0 720 1280"><g id="loadThread"></g></svg>
     <img id="loadBall" alt="">
+    <p id="loadText">加载中<i>.</i><i>.</i><i>.</i></p>
   </section>
 
   <section id="title" class="screen" hidden>
-    <svg class="thread" viewBox="0 0 720 1280"><g id="titleThread"></g></svg>
-    <img class="logo" data-src="title" alt="抽丝">
+    <canvas id="tail"></canvas>
+    <img class="logo" id="logo" data-src="title_cut" alt="拆个毛">
     <img class="cast c-egg" data-src="egg" alt=""><img class="cast c-apple" data-src="apple" alt=""><img class="cast c-cat" data-src="cat_sleep" alt="">
-    <img class="cast c-ball" data-src="yarnball" alt="">
+    <img class="cast c-ball" id="tBall" data-src="yarnball" alt="">
     <button class="btn b-start" id="bStart">开始拆</button>
     <button class="b-prog" id="bProg"><span class="rnd"><img data-src="ic_progress" alt=""></span>查看进度</button>
     <button class="rnd b-set" id="bSet" aria-label="设置"><img data-src="ic_sound" alt=""></button>

@@ -30,15 +30,22 @@ h2 { font-size: 58px; line-height: 1.2; font-weight: 900; text-align: center; }
 .tog.off { filter: saturate(.4) brightness(.86); }
 
 #loadBall { position: absolute; left: 0; top: 0; width: 190px; margin: -95px 0 0 -95px; }
+#loadText { position: absolute; left: 0; right: 0; top: 850px; margin: 0; text-align: center; font-size: 46px; line-height: 60px; font-weight: 900; color: var(--ink); white-space: nowrap; }
+#loadText i { font-style: normal; margin-left: 4px; }
+#loadText i:nth-child(2) { animation: dot2 1.5s steps(1) infinite; }
+#loadText i:nth-child(3) { animation: dot3 1.5s steps(1) infinite; }
+@keyframes dot2 { 0% { opacity: 0; } 33.3%, 100% { opacity: 1; } }
+@keyframes dot3 { 0% { opacity: 0; } 66.6%, 100% { opacity: 1; } }
 
-.logo { position: absolute; left: 50px; top: 120px; width: 620px; transform-origin: 50% 0; animation: hang 4.5s ease-in-out infinite; }
-@keyframes hang { 50% { transform: rotate(1.6deg); } 0%, 100% { transform: rotate(-1.6deg); } }
+.logo { position: absolute; left: 40px; top: 172px; width: 640px; transform-origin: 50% 0; animation: hang 3.8s ease-in-out infinite; }
+@keyframes hang { 50% { transform: rotate(2deg); } 0%, 100% { transform: rotate(-2deg); } }
+#tail { position: absolute; left: 500px; top: 400px; width: 220px; height: 760px; pointer-events: none; }
 .cast { position: absolute; }
-.c-egg { width: 118px; left: 196px; top: 610px; transform: rotate(-7deg); }
-.c-apple { width: 136px; left: 392px; top: 606px; transform: rotate(8deg); }
+.c-egg { width: 118px; left: 178px; top: 610px; transform: rotate(-7deg); }
+.c-apple { width: 136px; left: 374px; top: 606px; transform: rotate(8deg); }
 .c-cat { width: 280px; left: 24px; top: 984px; }
-.c-ball { width: 214px; left: 462px; top: 1022px; }
-.b-start { position: absolute; left: 130px; top: 748px; width: 440px; height: 136px; line-height: 125px; font-size: 58px; }
+.c-ball { width: 214px; left: 488px; top: 1022px; }
+.b-start { position: absolute; left: 112px; top: 748px; width: 440px; height: 136px; line-height: 125px; font-size: 58px; }
 .b-prog { position: absolute; left: 14px; top: 14px; display: flex; align-items: center; gap: 12px; font-size: 36px; white-space: nowrap; }
 .b-set { position: absolute; right: 14px; top: 14px; }
 
@@ -72,9 +79,10 @@ h2 { font-size: 58px; line-height: 1.2; font-weight: 900; text-align: center; }
 #hud { position: absolute; inset: 0; color: var(--fg); }
 .h-pause { position: absolute; left: 10px; top: 10px; }
 .h-again { position: absolute; right: 10px; top: 10px; }
-#goals { position: absolute; left: 124px; right: 124px; top: 18px; text-align: center; font-size: 40px; line-height: 50px; white-space: nowrap; }
-#goals div { transition: opacity .2s; font-size: 36px; line-height: 48px; }
-#goals div img { width: 42px; height: 42px; vertical-align: -9px; margin-right: 10px; }
+#goals { position: absolute; left: 124px; right: 124px; top: 38px; text-align: center; white-space: nowrap; }
+#goals h1 { font-size: 38px; line-height: 46px; font-weight: 900; margin-bottom: 4px; }
+#goals div { transition: opacity .2s; font-size: 28px; line-height: 35px; }
+#goals div img { width: 32px; height: 32px; vertical-align: -6px; margin-right: 6px; }
 #goals div.lost { opacity: .45; text-decoration: line-through; text-decoration-thickness: 5px; }
 #goals div.lost img { filter: brightness(0) opacity(.5); }
 #tip { position: absolute; left: 0; right: 0; top: 1196px; text-align: center; font-size: 40px; line-height: 60px; white-space: nowrap; opacity: 0; transform: translateY(26px); transition: opacity .16s, transform .3s var(--pop); color: var(--cream); text-shadow: 0 0 3px var(--ink), 0 3px 0 var(--ink), 3px 0 0 var(--ink), -3px 0 0 var(--ink), 0 -3px 0 var(--ink), 2px 5px 0 var(--ink); }
