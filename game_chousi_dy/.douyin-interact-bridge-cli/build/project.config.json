@@ -1,0 +1,11 @@
+{
+  "appid": "testappId",
+  "projectname": "拆个毛",
+  "compileType": "game",
+  "setting": {
+    "urlCheck": false,
+    "es6": false,
+    "minified": false,
+    "postcss": false
+  }
+}

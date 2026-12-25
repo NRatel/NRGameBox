@@ -1,0 +1,7 @@
+.godot/
+export/
+*.import
+node_modules/
+.vite/
+.cache/
+*.log

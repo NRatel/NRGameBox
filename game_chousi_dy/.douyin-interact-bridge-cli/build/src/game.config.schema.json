@@ -1,0 +1,34 @@
+{
+  "type": "object",
+  "x-groups": { "feel": "抽线手感", "visual": "画面", "audio": "声音", "debug": "调试" },
+  "properties": {
+    "feel": { "type": "object", "x-label": "抽线手感", "x-order": 1, "properties": {
+      "slackMul": { "type": "number", "default": 1, "minimum": 0.3, "maximum": 3, "x-control": "slider", "x-step": 0.1, "x-label": "抽线阻力", "x-order": 1 },
+      "follow": { "type": "number", "default": 0.55, "minimum": 0.2, "maximum": 1, "x-control": "slider", "x-step": 0.05, "x-label": "跟手程度", "x-order": 2 },
+      "runMul": { "type": "number", "default": 1, "minimum": 0.3, "maximum": 2, "x-control": "slider", "x-step": 0.1, "x-label": "多早塌掉", "x-order": 3 },
+      "runSpeed": { "type": "number", "default": 1, "minimum": 0.4, "maximum": 3, "x-control": "slider", "x-step": 0.1, "x-label": "塌陷速度", "x-order": 4 },
+      "gravity": { "type": "number", "default": 0.45, "minimum": 0.2, "maximum": 0.8, "x-control": "slider", "x-step": 0.05, "x-label": "重力", "x-order": 5 },
+      "damping": { "type": "number", "default": 0.982, "minimum": 0.94, "maximum": 0.995, "x-control": "slider", "x-step": 0.001, "x-label": "晃动保留", "x-order": 6 },
+      "shakes": { "type": "integer", "default": 3, "minimum": 1, "maximum": 6, "x-control": "slider", "x-step": 1, "x-label": "解结抖几下", "x-order": 7 },
+      "fling": { "type": "number", "default": 1, "minimum": 0.4, "maximum": 2, "x-control": "slider", "x-step": 0.1, "x-label": "快抽甩多远", "x-order": 8 },
+      "momentum": { "type": "number", "default": 1, "minimum": 0, "maximum": 2, "x-control": "slider", "x-step": 0.1, "x-label": "连抽势头", "x-order": 9 }
+    } },
+    "visual": { "type": "object", "x-label": "画面", "x-order": 2, "properties": {
+      "threadWidth": { "type": "number", "default": 1, "minimum": 0.7, "maximum": 1.5, "x-control": "slider", "x-step": 0.05, "x-label": "线的粗细", "x-order": 1 },
+      "shake": { "type": "number", "default": 0, "minimum": 0, "maximum": 2, "x-control": "slider", "x-step": 0.1, "x-label": "镜头震动", "x-order": 2 },
+      "slowmo": { "type": "boolean", "default": true, "x-control": "toggle", "x-label": "塌前慢放", "x-order": 3 }
+    } },
+    "audio": { "type": "object", "x-label": "声音", "x-order": 3, "properties": {
+      "sfx": { "type": "number", "default": 0.9, "minimum": 0, "maximum": 1, "x-control": "slider", "x-step": 0.05, "x-label": "音效音量", "x-order": 1 },
+      "bgm": { "type": "number", "default": 0.4, "minimum": 0, "maximum": 1, "x-control": "slider", "x-step": 0.05, "x-label": "音乐音量", "x-order": 2 }
+    } },
+    "debug": { "type": "object", "x-label": "调试", "x-order": 4, "properties": {
+      "restart": { "x-control": "button", "x-label": "重开这关", "x-order": 1 },
+      "next": { "x-control": "button", "x-label": "跳到下一关", "x-order": 2 },
+      "unlock": { "x-control": "button", "x-label": "解锁全部", "x-order": 3 },
+      "left": { "x-control": "monitor", "x-label": "剩余针数", "x-order": 4 },
+      "points": { "x-control": "monitor", "x-label": "活跃点数", "x-order": 5 },
+      "fps": { "x-control": "monitor", "x-label": "帧率", "x-order": 6 }
+    } }
+  }
+}
