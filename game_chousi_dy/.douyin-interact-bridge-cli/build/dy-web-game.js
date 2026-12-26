@@ -28745,8 +28745,11 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
   }
   var at = (e2) => {
     const display = __douyinInteractBridgeWin.document.getElementById("display"), r2 = display.getBoundingClientRect();
-    const px = r2.width > 0 ? (e2.clientX - r2.left) * display.width / r2.width : 0;
-    const py = r2.height > 0 ? (e2.clientY - r2.top) * display.height / r2.height : 0;
+    const vw = __douyinInteractBridgeWin.window.innerWidth || 0, vh = __douyinInteractBridgeWin.window.innerHeight || 0;
+    const cover = vw > 0 && vh > 0 && r2.width >= vw - 2 && r2.height >= vh - 2;
+    const left = cover ? 0 : r2.left, top = cover ? 0 : r2.top;
+    const px = r2.width > 0 ? (e2.clientX - left) * display.width / r2.width : 0;
+    const py = r2.height > 0 ? (e2.clientY - top) * display.height / r2.height : 0;
     return [(px - view.dx) / view.scale, (py - view.dy) / view.scale];
   };
   var SLOP = 40;

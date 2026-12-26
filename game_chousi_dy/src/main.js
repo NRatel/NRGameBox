@@ -284,12 +284,21 @@ function hangRope() { clearInterval(ropeT); ropeT = setInterval(() => { if (scre
 function suspendTitleRope() { clearInterval(ropeT); ropeT = 0 }
 
 // ---------- 指针（统一换算到 720×1280 设计坐标） ----------
-// 触控/指针统一按标准 clientX/Y 扣除上屏画布 getBoundingClientRect() 偏移后归一化，
-// 再还原为设计坐标（与 scene.js 的等比居中变换严格互逆，DPR、视口变化都一致）。
+// 触控/指针统一按标准 clientX/Y 归一化到上屏画布，再还原为设计坐标（与 scene.js 的等比居中变换严格互逆）。
+// 上屏画布是 fixed inset:0 的全视口层，clientX/Y 以视口左上角为原点；但真机原生
+// getBoundingClientRect() 可能返回带系统栏/窗口偏移的原生矩形（left/top>0，宽高仍等于视口），
+// 此时再扣一次 left/top 会把命中区整体上移（要偏下点才中）。因此：
+//   - 画布尺寸≈视口（铺满视口）：原点就是视口左上角，不再减 rect.left/top；
+//   - 画布确实小于视口（嵌在容器里）：沿用 rect.left/top 扣除。
 const at = e => {
   const display = document.getElementById('display'), r = display.getBoundingClientRect()
-  const px = r.width > 0 ? (e.clientX - r.left) * display.width / r.width : 0
-  const py = r.height > 0 ? (e.clientY - r.top) * display.height / r.height : 0
+  const vw = window.innerWidth || 0, vh = window.innerHeight || 0
+  // cover：画布尺寸≈视口（铺满视口）→ clientX/Y 原点就是视口左上角，不再减 rect.left/top
+  //（真机原生 rect 可能带系统栏/窗口偏移；窗口 innerHeight 也可能因宿主叠层与画布高度不一致，故仍用 rect 宽高做比例）
+  const cover = vw > 0 && vh > 0 && r.width >= vw - 2 && r.height >= vh - 2
+  const left = cover ? 0 : r.left, top = cover ? 0 : r.top
+  const px = r.width > 0 ? (e.clientX - left) * display.width / r.width : 0
+  const py = r.height > 0 ? (e.clientY - top) * display.height / r.height : 0
   return [(px - view.dx) / view.scale, (py - view.dy) / view.scale]
 }
 const SLOP = 40
