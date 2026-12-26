@@ -1,9 +1,20 @@
 // 原 DOM 界面的 Canvas 2D 实现：共用 720x1280 设计坐标、原素材、文案与命中区
 export const W = 720, H = 1280
+// 进度列表滚动视口：对照原作 #mapView（left/right 0、top 150、bottom 84、上下各 7px 边框）
+// 边框盒 150..1196，内容区 157..1189（clientHeight = 1032），滚动量按内容区计算
+export const MAPV = { top: 150, bottom: 1196, pad: 7, innerTop: 157, innerH: 1032 }
 const INK = '#3a1230', CREAM = '#fbf0d9', RED = '#e3262b'
 const FONT = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif'
 const F = (size, weight = 800) => `${weight} ${size}px ${FONT}`
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+// CSS cubic-bezier(x1,y1,x2,y2)：转场遮罩滑入/滑出沿用原作缓动曲线
+const ease = (p, x1, y1, x2, y2) => {
+  const fx = s => 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s
+  const fy = s => 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s
+  let lo = 0, hi = 1
+  for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (fx(m) < p) lo = m; else hi = m }
+  return fy((lo + hi) / 2)
+}
 
 // 主界面标题的线尾：从「毛」字最后一笔垂到线团，Verlet 绳索 + title_rope 纹理贴合
 const LOGO = { x: 40, y: 172, ox: 320 }, CUT = { x: 574, y: 262, dx: -0.616, dy: 0.788 }
@@ -97,7 +108,7 @@ export class CanvasUI {
     this.onAction = onAction
     this.hits = []
     this.s = {
-      screen: 'loading', calm: false, wipe: '',
+      screen: 'loading', calm: false, wipe: '', wipeT: 0,
       loading: { pct: 0, ball: { x: 240, y: 640 }, show: true },
       title: { t: 0 },
       map: { scroll: 0, at: 0, all: false, done: 0, length: 0, items: [], canReset: false },
@@ -145,10 +156,12 @@ export class CanvasUI {
     ctx.drawImage(im, n - s, s, s, n - 2 * s, x + w - b, y + b, b, h - 2 * b)
     ctx.drawImage(im, s, s, n - 2 * s, n - 2 * s, x + b, y + b, w - 2 * b, h - 2 * b)
   }
+  // plain 对应原作的 .btn.plain（CSS hue-rotate(188deg) saturate(.75) brightness(1.05) 滤镜）：
+  // 用预染好的同形圆角素材 btn_wide_plain（透明圆角完整保留），不再给矩形叠色块
   btnWide(ctx, x, y, w, h, label, act, opts = {}) {
-    this.pic(ctx, 'btn_wide', x, y, w, h)
-    if (opts.plain) { ctx.save(); ctx.fillStyle = 'rgba(120,145,165,.34)'; ctx.fillRect(x, y, w, h); ctx.restore() }
-    this.text(ctx, label, x + w / 2, y + h / 2 + 2, opts.size || Math.round(h * 0.42), CREAM, 'center', 900, 4, '#7d0b25')
+    const size = opts.size || Math.round(h * 0.42), plain = !!opts.plain
+    this.pic(ctx, plain ? 'btn_wide_plain' : 'btn_wide', x, y, w, h)
+    this.text(ctx, label, x + w / 2, y + h / 2 + 2, size, plain ? '#f7fcff' : CREAM, 'center', 900, 4, plain ? '#003a31' : '#7d0b25')
     this.hits.push({ x, y, w, h, act })
   }
   btnRound(ctx, x, y, size, icon, act, opts = {}) {
@@ -186,14 +199,31 @@ export class CanvasUI {
     if (s.wipe) this.drawWipe(ctx, now)
     ctx.restore()
   }
+  // 把绘制限定在 720×1280 舞台内：先画进一张复用的普通离屏画布（平台不支持 ctx.clip），
+  // 再整幅贴回舞台区域，超出舞台的内容不会溢出到黑边和宿主界面
+  stageLayer(paint) {
+    const q = 1.5, w = Math.round(W * q), h = Math.round(H * q)
+    if (!this.stageC) {
+      const c = this.stageC = document.createElement('canvas'); c.width = w; c.height = h
+      this.stageG = c.getContext('2d')
+    }
+    const g = this.stageG
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h)
+    g.setTransform(q, 0, 0, q, 0, 0)
+    paint(g)
+    return this.stageC
+  }
   drawLoading(ctx, now) {
     const l = this.s.loading
     if (l.show) {
-      this.pic(ctx, 'ballLoad', l.ball.x - 95, l.ball.y - 95, 190, 190, now / 260)
-      const dots = '.'.repeat(1 + Math.floor(now / 380) % 3)
-      this.text(ctx, '加载中' + dots, 360, 850, 46, INK, 'center', 900)
-      ctx.save(); ctx.fillStyle = 'rgba(58,18,48,.18)'; ctx.fillRect(180, 910, 360, 14)
-      ctx.fillStyle = RED; ctx.fillRect(180, 910, 360 * clamp(l.pct, 0, 1), 14); ctx.restore()
+      // 加载小球从舞台左侧滚入，经舞台离屏层裁剪，滚入过程不会画到黑边上
+      ctx.drawImage(this.stageLayer(g => {
+        this.pic(g, 'ballLoad', l.ball.x - 95, l.ball.y - 95, 190, 190, now / 260)
+        const dots = '.'.repeat(1 + Math.floor(now / 380) % 3)
+        this.text(g, '加载中' + dots, 360, 850, 46, INK, 'center', 900)
+        g.save(); g.fillStyle = 'rgba(58,18,48,.18)'; g.fillRect(180, 910, 360, 14)
+        g.fillStyle = RED; g.fillRect(180, 910, 360 * clamp(l.pct, 0, 1), 14); g.restore()
+      }), 0, 0, W, H)
     }
   }
   drawTitle(ctx, now) {
@@ -213,16 +243,31 @@ export class CanvasUI {
     this.text(ctx, '查看进度', 134, 66, 36, INK, 'left', 800)
     this.btnRound(ctx, 602, 14, 104, 'ic_sound', 'pause')
   }
+  // 进度列表的离屏裁切层：按当前内容区尺寸只建一次，之后清空复用
+  // （平台 Web 策略不支持 ctx.clip，改用普通离屏画布做滚动视口裁切；单边 ≤ 2048）
+  mapLayer() {
+    const w = Math.round(W * 1.9), h = Math.round(MAPV.innerH * 1.9)
+    if (!this.mapC) {
+      const c = this.mapC = document.createElement('canvas'); c.width = w; c.height = h
+      this.mapG = c.getContext('2d')
+    }
+    const g = this.mapG
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h)
+    // 之后沿用 720 设计坐标作画：内容区顶边 innerTop 对齐离屏画布顶边
+    g.setTransform(w / W, 0, 0, h / MAPV.innerH, 0, -MAPV.innerTop * h / MAPV.innerH)
+    return this.mapC
+  }
   drawMap(ctx, now) {
     const m = this.s.map
     this.text(ctx, '拆除进度', 360, 78, 58, INK, 'center', 900)
     this.btnRound(ctx, 14, 26, 104, 'ic_home', 'title')
     if (m.canReset) this.btnRound(ctx, 602, 26, 104, 'ic_restart', 'ask')
-    // 列表视口：150 .. 1196，不用 clip，只画可视区内的条目
-    const top = 150, bottom = 1196, viewH = bottom - top
+    // 列表视口：与原作 #mapView 相同（150..1196，上下各 7px 边框；内容区 157..1189）
+    const { top, bottom, pad: bw, innerTop, innerH } = MAPV, viewH = bottom - top
     ctx.save(); ctx.fillStyle = 'rgba(217,154,38,.2)'; ctx.fillRect(0, top, W, viewH); ctx.restore()
-    ctx.save(); ctx.fillStyle = INK; ctx.fillRect(0, top, W, 7); ctx.fillRect(0, bottom - 7, W, 7); ctx.restore()
-    const ROW = 204, PX = 150, y = i => 110 + i * ROW - m.scroll
+    const ROW = 204, PX = 150
+    // 内容坐标 contentY 映射到屏幕：内容区顶边对齐视口内侧，再减去滚动量（原作 scrollTop）
+    const y = i => innerTop + 110 + i * ROW - m.scroll
     const end = m.all ? m.items.length - 1 : m.at
     const path = (from, to) => {
       let d = `M ${PX} ${y(from)}`
@@ -232,37 +277,41 @@ export class CanvasUI {
       }
       return d
     }
-    const drawCurve = (d, col, width, dash) => {
+    const drawCurve = (g, d, col, width, dash) => {
       if (!d) return
-      ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
-      if (dash) ctx.setLineDash(dash)
-      ctx.stroke(new Path2D(d)); ctx.restore()
+      g.save(); g.strokeStyle = col; g.lineWidth = width; g.lineCap = 'round'; g.lineJoin = 'round'
+      if (dash) g.setLineDash(dash)
+      g.stroke(new Path2D(d)); g.restore()
     }
+    // 线、定位球、条目都画进离屏裁切层（尺寸 = 内容区），滚出上下边界的部分不会溢到标题/底栏
+    const layer = this.mapLayer(), g = this.mapG
     for (const [col, w] of [['#3a1230', 25], ['#e3262b', 16], ['#ff7a66', 4]]) {
-      drawCurve(`M ${PX} ${-200 - m.scroll} L ${path(0, Math.max(0, end)).slice(2)}`, col, w)
+      drawCurve(g, `M ${PX} ${innerTop - 200 - m.scroll} L ${path(0, Math.max(0, end)).slice(2)}`, col, w)
     }
-    if (end < m.items.length - 1) drawCurve(path(end, m.items.length - 1), '#9a7a52', 8, [20, 20])
+    if (end < m.items.length - 1) drawCurve(g, path(end, m.items.length - 1), '#9a7a52', 8, [20, 20])
     for (let i = 0; i < m.items.length; i++) {
-      const cy = y(i); if (cy < top - 90 || cy > bottom + 90) continue
+      const cy = y(i); if (cy < innerTop - 80 || cy > innerTop + innerH + 80) continue
       const it = m.items[i], can = it.cleared || i === m.at, n = it.stars || (it.cleared ? 1 : 0)
-      this.panel9(ctx, 75, cy - 75, 150, 150, 27)
+      this.panel9(g, 75, cy - 75, 150, 150, 27)
       if (!can) {
-        ctx.save(); ctx.setLineDash([6, 6]); ctx.strokeStyle = '#9a7a52'; ctx.lineWidth = 6
-        ctx.strokeRect(78, cy - 72, 144, 144); ctx.restore()
+        g.save(); g.setLineDash([6, 6]); g.strokeStyle = '#9a7a52'; g.lineWidth = 6
+        g.strokeRect(78, cy - 72, 144, 144); g.restore()
       }
       const picKey = can ? (it.pic || 'yarnball') : 'ic_lock'
-      this.pic(ctx, picKey, 100, cy - 47, 100, 94)
-      if (i === m.at) this.pic(ctx, 'yarnball', 199, cy + 53, 78, 78, Math.sin(now / 260) * 0.04)
+      this.pic(g, picKey, 100, cy - 47, 100, 94)
+      if (i === m.at) this.pic(g, 'yarnball', 199, cy + 53, 78, 78, Math.sin(now / 260) * 0.04)
       const title = can ? it.name : '还没拆到'
-      this.text(ctx, title, 250, cy - (n ? 14 : 0), i === m.at ? 54 : 44, i === m.at ? '#b5162c' : INK, 'left', 900)
+      this.text(g, title, 250, cy - (n ? 14 : 0), i === m.at ? 54 : 44, i === m.at ? '#b5162c' : INK, 'left', 900)
       if (can && it.cleared && it.hasGoals) {
         for (let k = 1; k <= 3; k++) {
-          this.pic(ctx, 'star', 250 + (k - 1) * 56, cy + 26, 52, 52, 0, k <= n ? 1 : 0.3)
+          this.pic(g, 'star', 250 + (k - 1) * 56, cy + 26, 52, 52, 0, k <= n ? 1 : 0.3)
         }
       }
     }
-    ctx.save(); ctx.fillStyle = INK; ctx.fillRect(0, top, W, 7); ctx.fillRect(0, bottom - 7, W, 7); ctx.restore()
-    this.text(ctx, m.done ? `拆了 ${m.done} 关，抽出 ${m.length} 米线` : '还没开始拆', 360, 1234, 34, INK, 'center', 800)
+    ctx.drawImage(layer, 0, innerTop, W, innerH)
+    // 上下边框压在滚动内容之上（与原作边框在内容区外一致）
+    ctx.save(); ctx.fillStyle = INK; ctx.fillRect(0, top, W, bw); ctx.fillRect(0, bottom - bw, W, bw); ctx.restore()
+    this.text(ctx, m.done ? `拆了 ${m.done} 关，抽出 ${m.length} 米线` : '还没开始拆', 360, 1244, 34, INK, 'center', 800)
   }
   drawHud(ctx, now) {
     const h = this.s.hud
@@ -353,7 +402,7 @@ export class CanvasUI {
     ]
     if (help.length) blocks.push({ h: help.length * 52, draw: y => help.forEach((t, i) => this.text(ctx, t, 360, y + 26 + i * 52, 34, INK, 'center', 700)) })
     blocks.push({ h: 118, draw: y => this.btnWide(ctx, 170, y, 380, 118, p.inGame ? '接着拆' : '好了', 'resume', { size: 50 }) })
-    if (p.inGame) blocks.push({ h: 99, draw: y => this.btnWide(ctx, 170, y, 380, 99, '回主界面', 'title', { size: 42, plain: true }) })
+    if (p.inGame) blocks.push({ h: 99, draw: y => this.btnWide(ctx, 200, y, 320, 99, '回主界面', 'title', { size: 42, plain: true }) })
     else blocks.push({ h: 64, draw: y => this.lineBtn(ctx, 140, y, 440, p.wipeAsk ? '真的清空？再点一次' : '清空进度', 'wipe', { color: '#a50f2b' }) })
     this.stackPanel(ctx, blocks)
   }
@@ -366,15 +415,23 @@ export class CanvasUI {
       { h: 64, draw: y => this.lineBtn(ctx, 180, y, 360, '确定重置', 'askYes', { color: '#a50f2b', size: 38 }) },
     ])
   }
+  // 转场遮罩：整张 112% 高的条纹幕布在 720×1280 舞台离屏层内滑动（in 滑入 260ms / out 滑出 340ms，
+  // 缓动曲线对照原作 CSS），幕布超出舞台的部分被离屏层裁掉，只覆盖 9:16 内容区
   drawWipe(ctx, now) {
-    const t = this.s.wipe === 'in' ? 0 : this.s.wipe === 'out' ? -1 : null
-    if (t === null) return
-    const y = t === 0 ? 0 : -H * 1.12
-    ctx.save(); ctx.fillStyle = '#b5162c'; ctx.fillRect(0, y, W, H * 1.12)
-    ctx.fillStyle = 'rgba(255,255,255,.09)'
-    for (let x = -H; x < W + H; x += 28) {
-      ctx.beginPath(); ctx.moveTo(x + y, y); ctx.lineTo(x + 12 + y, y); ctx.lineTo(x + 12 + y - H * 1.12, y + H * 1.12); ctx.lineTo(x - H * 1.12 + y, y + H * 1.12); ctx.closePath(); ctx.fill()
-    }
-    ctx.fillStyle = INK; ctx.fillRect(0, y + H * 1.12 - 14, W, 14); ctx.restore()
+    const s = this.s, dir = s.wipe
+    if (dir !== 'in' && dir !== 'out') return
+    const Hs = H * 1.12
+    const p = clamp((now - (s.wipeT || 0)) / (dir === 'in' ? 260 : 340), 0, 1)
+    const e = dir === 'in' ? ease(p, 0.4, 0, 0.7, 1) : ease(p, 0.3, 0, 0.2, 1)
+    const y = -Hs * 1.02 * (dir === 'in' ? 1 - e : e)
+    ctx.drawImage(this.stageLayer(g => {
+      g.save(); g.translate(0, y)
+      g.fillStyle = '#b5162c'; g.fillRect(0, 0, W, Hs)
+      g.fillStyle = 'rgba(255,255,255,.09)'
+      for (let x = -Hs; x < W + Hs; x += 28) {
+        g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 12, 0); g.lineTo(x + 12 - Hs, Hs); g.lineTo(x - Hs, Hs); g.closePath(); g.fill()
+      }
+      g.fillStyle = INK; g.fillRect(0, Hs - 14, W, 14); g.restore()
+    }), 0, 0, W, H)
   }
 }

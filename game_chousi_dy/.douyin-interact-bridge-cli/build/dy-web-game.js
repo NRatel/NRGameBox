@@ -27622,12 +27622,24 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
   }
   var W3 = 720;
   var H3 = 1280;
+  var MAPV = { top: 150, bottom: 1196, pad: 7, innerTop: 157, innerH: 1032 };
   var INK2 = "#3a1230";
   var CREAM = "#fbf0d9";
   var RED = "#e3262b";
   var FONT = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif';
   var F2 = (size, weight = 800) => `${weight} ${size}px ${FONT}`;
   var clamp2 = (v2, a2, b2) => Math.max(a2, Math.min(b2, v2));
+  var ease = (p2, x1, y1, x2, y2) => {
+    const fx = (s2) => 3 * (1 - s2) * (1 - s2) * s2 * x1 + 3 * (1 - s2) * s2 * s2 * x2 + s2 * s2 * s2;
+    const fy = (s2) => 3 * (1 - s2) * (1 - s2) * s2 * y1 + 3 * (1 - s2) * s2 * s2 * y2 + s2 * s2 * s2;
+    let lo = 0, hi = 1;
+    for (let i2 = 0; i2 < 24; i2++) {
+      const m2 = (lo + hi) / 2;
+      if (fx(m2) < p2) lo = m2;
+      else hi = m2;
+    }
+    return fy((lo + hi) / 2);
+  };
   var LOGO = { x: 40, y: 172, ox: 320 };
   var CUT = { x: 574, y: 262, dx: -0.616, dy: 0.788 };
   var END = { x: 646, y: 1082, dx: 0, dy: 1 };
@@ -27765,6 +27777,7 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
         screen: "loading",
         calm: false,
         wipe: "",
+        wipeT: 0,
         loading: { pct: 0, ball: { x: 240, y: 640 }, show: true },
         title: { t: 0 },
         map: { scroll: 0, at: 0, all: false, done: 0, length: 0, items: [], canReset: false },
@@ -27842,15 +27855,12 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
       ctx2.drawImage(im, n2 - s2, s2, s2, n2 - 2 * s2, x2 + w2 - b2, y2 + b2, b2, h2 - 2 * b2);
       ctx2.drawImage(im, s2, s2, n2 - 2 * s2, n2 - 2 * s2, x2 + b2, y2 + b2, w2 - 2 * b2, h2 - 2 * b2);
     }
+    // plain 对应原作的 .btn.plain（CSS hue-rotate(188deg) saturate(.75) brightness(1.05) 滤镜）：
+    // 用预染好的同形圆角素材 btn_wide_plain（透明圆角完整保留），不再给矩形叠色块
     btnWide(ctx2, x2, y2, w2, h2, label, act, opts = {}) {
-      this.pic(ctx2, "btn_wide", x2, y2, w2, h2);
-      if (opts.plain) {
-        ctx2.save();
-        ctx2.fillStyle = "rgba(120,145,165,.34)";
-        ctx2.fillRect(x2, y2, w2, h2);
-        ctx2.restore();
-      }
-      this.text(ctx2, label, x2 + w2 / 2, y2 + h2 / 2 + 2, opts.size || Math.round(h2 * 0.42), CREAM, "center", 900, 4, "#7d0b25");
+      const size = opts.size || Math.round(h2 * 0.42), plain = !!opts.plain;
+      this.pic(ctx2, plain ? "btn_wide_plain" : "btn_wide", x2, y2, w2, h2);
+      this.text(ctx2, label, x2 + w2 / 2, y2 + h2 / 2 + 2, size, plain ? "#f7fcff" : CREAM, "center", 900, 4, plain ? "#003a31" : "#7d0b25");
       this.hits.push({ x: x2, y: y2, w: w2, h: h2, act });
     }
     btnRound(ctx2, x2, y2, size, icon, act, opts = {}) {
@@ -27895,18 +27905,37 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
       if (s2.wipe) this.drawWipe(ctx2, now);
       ctx2.restore();
     }
+    // 把绘制限定在 720×1280 舞台内：先画进一张复用的普通离屏画布（平台不支持 ctx.clip），
+    // 再整幅贴回舞台区域，超出舞台的内容不会溢出到黑边和宿主界面
+    stageLayer(paint) {
+      const q = 1.5, w2 = Math.round(W3 * q), h2 = Math.round(H3 * q);
+      if (!this.stageC) {
+        const c2 = this.stageC = __douyinInteractBridgeWin.document.createElement("canvas");
+        c2.width = w2;
+        c2.height = h2;
+        this.stageG = c2.getContext("2d");
+      }
+      const g2 = this.stageG;
+      g2.setTransform(1, 0, 0, 1, 0, 0);
+      g2.clearRect(0, 0, w2, h2);
+      g2.setTransform(q, 0, 0, q, 0, 0);
+      paint(g2);
+      return this.stageC;
+    }
     drawLoading(ctx2, now) {
       const l2 = this.s.loading;
       if (l2.show) {
-        this.pic(ctx2, "ballLoad", l2.ball.x - 95, l2.ball.y - 95, 190, 190, now / 260);
-        const dots = ".".repeat(1 + Math.floor(now / 380) % 3);
-        this.text(ctx2, "\u52A0\u8F7D\u4E2D" + dots, 360, 850, 46, INK2, "center", 900);
-        ctx2.save();
-        ctx2.fillStyle = "rgba(58,18,48,.18)";
-        ctx2.fillRect(180, 910, 360, 14);
-        ctx2.fillStyle = RED;
-        ctx2.fillRect(180, 910, 360 * clamp2(l2.pct, 0, 1), 14);
-        ctx2.restore();
+        ctx2.drawImage(this.stageLayer((g2) => {
+          this.pic(g2, "ballLoad", l2.ball.x - 95, l2.ball.y - 95, 190, 190, now / 260);
+          const dots = ".".repeat(1 + Math.floor(now / 380) % 3);
+          this.text(g2, "\u52A0\u8F7D\u4E2D" + dots, 360, 850, 46, INK2, "center", 900);
+          g2.save();
+          g2.fillStyle = "rgba(58,18,48,.18)";
+          g2.fillRect(180, 910, 360, 14);
+          g2.fillStyle = RED;
+          g2.fillRect(180, 910, 360 * clamp2(l2.pct, 0, 1), 14);
+          g2.restore();
+        }), 0, 0, W3, H3);
       }
     }
     drawTitle(ctx2, now) {
@@ -27924,22 +27953,34 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
       this.text(ctx2, "\u67E5\u770B\u8FDB\u5EA6", 134, 66, 36, INK2, "left", 800);
       this.btnRound(ctx2, 602, 14, 104, "ic_sound", "pause");
     }
+    // 进度列表的离屏裁切层：按当前内容区尺寸只建一次，之后清空复用
+    // （平台 Web 策略不支持 ctx.clip，改用普通离屏画布做滚动视口裁切；单边 ≤ 2048）
+    mapLayer() {
+      const w2 = Math.round(W3 * 1.9), h2 = Math.round(MAPV.innerH * 1.9);
+      if (!this.mapC) {
+        const c2 = this.mapC = __douyinInteractBridgeWin.document.createElement("canvas");
+        c2.width = w2;
+        c2.height = h2;
+        this.mapG = c2.getContext("2d");
+      }
+      const g2 = this.mapG;
+      g2.setTransform(1, 0, 0, 1, 0, 0);
+      g2.clearRect(0, 0, w2, h2);
+      g2.setTransform(w2 / W3, 0, 0, h2 / MAPV.innerH, 0, -MAPV.innerTop * h2 / MAPV.innerH);
+      return this.mapC;
+    }
     drawMap(ctx2, now) {
       const m2 = this.s.map;
       this.text(ctx2, "\u62C6\u9664\u8FDB\u5EA6", 360, 78, 58, INK2, "center", 900);
       this.btnRound(ctx2, 14, 26, 104, "ic_home", "title");
       if (m2.canReset) this.btnRound(ctx2, 602, 26, 104, "ic_restart", "ask");
-      const top = 150, bottom = 1196, viewH = bottom - top;
+      const { top, bottom, pad: bw, innerTop, innerH } = MAPV, viewH = bottom - top;
       ctx2.save();
       ctx2.fillStyle = "rgba(217,154,38,.2)";
       ctx2.fillRect(0, top, W3, viewH);
       ctx2.restore();
-      ctx2.save();
-      ctx2.fillStyle = INK2;
-      ctx2.fillRect(0, top, W3, 7);
-      ctx2.fillRect(0, bottom - 7, W3, 7);
-      ctx2.restore();
-      const ROW2 = 204, PX = 150, y2 = (i2) => 110 + i2 * ROW2 - m2.scroll;
+      const ROW2 = 204, PX = 150;
+      const y2 = (i2) => innerTop + 110 + i2 * ROW2 - m2.scroll;
       const end = m2.all ? m2.items.length - 1 : m2.at;
       const path = (from, to) => {
         let d2 = `M ${PX} ${y2(from)}`;
@@ -27949,51 +27990,53 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
         }
         return d2;
       };
-      const drawCurve = (d2, col, width, dash) => {
+      const drawCurve = (g3, d2, col, width, dash) => {
         if (!d2) return;
-        ctx2.save();
-        ctx2.strokeStyle = col;
-        ctx2.lineWidth = width;
-        ctx2.lineCap = "round";
-        ctx2.lineJoin = "round";
-        if (dash) ctx2.setLineDash(dash);
-        ctx2.stroke(new __douyinInteractBridgeWin.Path2D(d2));
-        ctx2.restore();
+        g3.save();
+        g3.strokeStyle = col;
+        g3.lineWidth = width;
+        g3.lineCap = "round";
+        g3.lineJoin = "round";
+        if (dash) g3.setLineDash(dash);
+        g3.stroke(new __douyinInteractBridgeWin.Path2D(d2));
+        g3.restore();
       };
+      const layer = this.mapLayer(), g2 = this.mapG;
       for (const [col, w2] of [["#3a1230", 25], ["#e3262b", 16], ["#ff7a66", 4]]) {
-        drawCurve(`M ${PX} ${-200 - m2.scroll} L ${path(0, Math.max(0, end)).slice(2)}`, col, w2);
+        drawCurve(g2, `M ${PX} ${innerTop - 200 - m2.scroll} L ${path(0, Math.max(0, end)).slice(2)}`, col, w2);
       }
-      if (end < m2.items.length - 1) drawCurve(path(end, m2.items.length - 1), "#9a7a52", 8, [20, 20]);
+      if (end < m2.items.length - 1) drawCurve(g2, path(end, m2.items.length - 1), "#9a7a52", 8, [20, 20]);
       for (let i2 = 0; i2 < m2.items.length; i2++) {
         const cy = y2(i2);
-        if (cy < top - 90 || cy > bottom + 90) continue;
+        if (cy < innerTop - 80 || cy > innerTop + innerH + 80) continue;
         const it = m2.items[i2], can = it.cleared || i2 === m2.at, n2 = it.stars || (it.cleared ? 1 : 0);
-        this.panel9(ctx2, 75, cy - 75, 150, 150, 27);
+        this.panel9(g2, 75, cy - 75, 150, 150, 27);
         if (!can) {
-          ctx2.save();
-          ctx2.setLineDash([6, 6]);
-          ctx2.strokeStyle = "#9a7a52";
-          ctx2.lineWidth = 6;
-          ctx2.strokeRect(78, cy - 72, 144, 144);
-          ctx2.restore();
+          g2.save();
+          g2.setLineDash([6, 6]);
+          g2.strokeStyle = "#9a7a52";
+          g2.lineWidth = 6;
+          g2.strokeRect(78, cy - 72, 144, 144);
+          g2.restore();
         }
         const picKey = can ? it.pic || "yarnball" : "ic_lock";
-        this.pic(ctx2, picKey, 100, cy - 47, 100, 94);
-        if (i2 === m2.at) this.pic(ctx2, "yarnball", 199, cy + 53, 78, 78, Math.sin(now / 260) * 0.04);
+        this.pic(g2, picKey, 100, cy - 47, 100, 94);
+        if (i2 === m2.at) this.pic(g2, "yarnball", 199, cy + 53, 78, 78, Math.sin(now / 260) * 0.04);
         const title = can ? it.name : "\u8FD8\u6CA1\u62C6\u5230";
-        this.text(ctx2, title, 250, cy - (n2 ? 14 : 0), i2 === m2.at ? 54 : 44, i2 === m2.at ? "#b5162c" : INK2, "left", 900);
+        this.text(g2, title, 250, cy - (n2 ? 14 : 0), i2 === m2.at ? 54 : 44, i2 === m2.at ? "#b5162c" : INK2, "left", 900);
         if (can && it.cleared && it.hasGoals) {
           for (let k2 = 1; k2 <= 3; k2++) {
-            this.pic(ctx2, "star", 250 + (k2 - 1) * 56, cy + 26, 52, 52, 0, k2 <= n2 ? 1 : 0.3);
+            this.pic(g2, "star", 250 + (k2 - 1) * 56, cy + 26, 52, 52, 0, k2 <= n2 ? 1 : 0.3);
           }
         }
       }
+      ctx2.drawImage(layer, 0, innerTop, W3, innerH);
       ctx2.save();
       ctx2.fillStyle = INK2;
-      ctx2.fillRect(0, top, W3, 7);
-      ctx2.fillRect(0, bottom - 7, W3, 7);
+      ctx2.fillRect(0, top, W3, bw);
+      ctx2.fillRect(0, bottom - bw, W3, bw);
       ctx2.restore();
-      this.text(ctx2, m2.done ? `\u62C6\u4E86 ${m2.done} \u5173\uFF0C\u62BD\u51FA ${m2.length} \u7C73\u7EBF` : "\u8FD8\u6CA1\u5F00\u59CB\u62C6", 360, 1234, 34, INK2, "center", 800);
+      this.text(ctx2, m2.done ? `\u62C6\u4E86 ${m2.done} \u5173\uFF0C\u62BD\u51FA ${m2.length} \u7C73\u7EBF` : "\u8FD8\u6CA1\u5F00\u59CB\u62C6", 360, 1244, 34, INK2, "center", 800);
     }
     drawHud(ctx2, now) {
       const h2 = this.s.hud;
@@ -28149,7 +28192,7 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
       ];
       if (help.length) blocks.push({ h: help.length * 52, draw: (y2) => help.forEach((t2, i2) => this.text(ctx2, t2, 360, y2 + 26 + i2 * 52, 34, INK2, "center", 700)) });
       blocks.push({ h: 118, draw: (y2) => this.btnWide(ctx2, 170, y2, 380, 118, p2.inGame ? "\u63A5\u7740\u62C6" : "\u597D\u4E86", "resume", { size: 50 }) });
-      if (p2.inGame) blocks.push({ h: 99, draw: (y2) => this.btnWide(ctx2, 170, y2, 380, 99, "\u56DE\u4E3B\u754C\u9762", "title", { size: 42, plain: true }) });
+      if (p2.inGame) blocks.push({ h: 99, draw: (y2) => this.btnWide(ctx2, 200, y2, 320, 99, "\u56DE\u4E3B\u754C\u9762", "title", { size: 42, plain: true }) });
       else blocks.push({ h: 64, draw: (y2) => this.lineBtn(ctx2, 140, y2, 440, p2.wipeAsk ? "\u771F\u7684\u6E05\u7A7A\uFF1F\u518D\u70B9\u4E00\u6B21" : "\u6E05\u7A7A\u8FDB\u5EA6", "wipe", { color: "#a50f2b" }) });
       this.stackPanel(ctx2, blocks);
     }
@@ -28168,31 +28211,40 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
         { h: 64, draw: (y2) => this.lineBtn(ctx2, 180, y2, 360, "\u786E\u5B9A\u91CD\u7F6E", "askYes", { color: "#a50f2b", size: 38 }) }
       ]);
     }
+    // 转场遮罩：整张 112% 高的条纹幕布在 720×1280 舞台离屏层内滑动（in 滑入 260ms / out 滑出 340ms，
+    // 缓动曲线对照原作 CSS），幕布超出舞台的部分被离屏层裁掉，只覆盖 9:16 内容区
     drawWipe(ctx2, now) {
-      const t2 = this.s.wipe === "in" ? 0 : this.s.wipe === "out" ? -1 : null;
-      if (t2 === null) return;
-      const y2 = t2 === 0 ? 0 : -H3 * 1.12;
-      ctx2.save();
-      ctx2.fillStyle = "#b5162c";
-      ctx2.fillRect(0, y2, W3, H3 * 1.12);
-      ctx2.fillStyle = "rgba(255,255,255,.09)";
-      for (let x2 = -H3; x2 < W3 + H3; x2 += 28) {
-        ctx2.beginPath();
-        ctx2.moveTo(x2 + y2, y2);
-        ctx2.lineTo(x2 + 12 + y2, y2);
-        ctx2.lineTo(x2 + 12 + y2 - H3 * 1.12, y2 + H3 * 1.12);
-        ctx2.lineTo(x2 - H3 * 1.12 + y2, y2 + H3 * 1.12);
-        ctx2.closePath();
-        ctx2.fill();
-      }
-      ctx2.fillStyle = INK2;
-      ctx2.fillRect(0, y2 + H3 * 1.12 - 14, W3, 14);
-      ctx2.restore();
+      const s2 = this.s, dir = s2.wipe;
+      if (dir !== "in" && dir !== "out") return;
+      const Hs = H3 * 1.12;
+      const p2 = clamp2((now - (s2.wipeT || 0)) / (dir === "in" ? 260 : 340), 0, 1);
+      const e2 = dir === "in" ? ease(p2, 0.4, 0, 0.7, 1) : ease(p2, 0.3, 0, 0.2, 1);
+      const y2 = -Hs * 1.02 * (dir === "in" ? 1 - e2 : e2);
+      ctx2.drawImage(this.stageLayer((g2) => {
+        g2.save();
+        g2.translate(0, y2);
+        g2.fillStyle = "#b5162c";
+        g2.fillRect(0, 0, W3, Hs);
+        g2.fillStyle = "rgba(255,255,255,.09)";
+        for (let x2 = -Hs; x2 < W3 + Hs; x2 += 28) {
+          g2.beginPath();
+          g2.moveTo(x2, 0);
+          g2.lineTo(x2 + 12, 0);
+          g2.lineTo(x2 + 12 - Hs, Hs);
+          g2.lineTo(x2 - Hs, Hs);
+          g2.closePath();
+          g2.fill();
+        }
+        g2.fillStyle = INK2;
+        g2.fillRect(0, Hs - 14, W3, 14);
+        g2.restore();
+      }), 0, 0, W3, H3);
     }
   };
   var roundUrl = "./ui/btn_round.png";
   var panelUrl = "./ui/panel.png";
   var wideUrl = "./ui/btn_wide.png";
+  var plainUrl = "./ui/btn_wide_plain.png";
   var wait = (ms) => new Promise((r2) => (0, __douyinInteractBridgeWin.setTimeout)(r2, ms));
   var img = {};
   var keep = [];
@@ -28272,7 +28324,7 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
     };
     for (const c2 of CHARS) jobs.push(load(c2, C2 + c2 + ".png", tick));
     for (const u2 of UIS) jobs.push(load(u2, U2 + u2 + ".png", tick));
-    jobs.push(load("yarnball", "assets/images/items/yarnball.png", tick), load("pin", "assets/images/items/pin.png", tick), load("btn_round", roundUrl, tick), load("panel", panelUrl, tick), load("btn_wide", wideUrl, tick));
+    jobs.push(load("yarnball", "assets/images/items/yarnball.png", tick), load("pin", "assets/images/items/pin.png", tick), load("btn_round", roundUrl, tick), load("panel", panelUrl, tick), load("btn_wide", wideUrl, tick), load("btn_wide_plain", plainUrl, tick));
     for (const n2 of [1, 2, 3]) jobs.push(load("bg" + n2, B2 + `bg${n2}.jpg`, tick));
     all = jobs.length + AUDIO_COUNT + 1;
     jobs.push(loadAudio(tick), fetchLevels().then(tick));
@@ -28319,11 +28371,13 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
     if (busy) return;
     busy = true;
     ui.s.wipe = "in";
+    ui.s.wipeT = __douyinInteractBridgeWin.performance.now();
     await wait(settings.calm ? 20 : 270);
     try {
       await fn();
     } finally {
       ui.s.wipe = "out";
+      ui.s.wipeT = __douyinInteractBridgeWin.performance.now();
       busy = false;
       (0, __douyinInteractBridgeWin.setTimeout)(() => {
         if (!busy) ui.s.wipe = "";
@@ -28341,6 +28395,7 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
   }
   var ROW = 204;
   var TOP = 110;
+  var mapScrollMax = () => Math.max(0, TOP + Math.max(0, levels.length - 1) * ROW + 120 - MAPV.innerH);
   function showMap() {
     only("map");
     music("play");
@@ -28362,7 +28417,7 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
     m2.done = levels.filter((l2) => cleared(l2.id)).length;
     m2.length = save.length;
     m2.canReset = !!m2.done || !!save.length;
-    m2.scroll = clamp3(TOP + at2 * ROW - (1196 - 150) / 2, 0, Math.max(0, TOP + (levels.length - 1) * ROW + 120 - (1196 - 150)));
+    m2.scroll = clamp3(TOP + at2 * ROW - MAPV.innerH / 2, 0, mapScrollMax());
   }
   async function start(id) {
     fails = 0;
@@ -28707,7 +28762,7 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
       uiDrag = { act: h2.act, x: x2, y: y2, down: y2, scroll: 0 };
       return;
     }
-    if (screen2 === "map") {
+    if (screen2 === "map" && y2 >= MAPV.top && y2 <= MAPV.bottom) {
       pid = e2.pointerId;
       uiDrag = { act: "scroll", x: x2, y: y2, down: y2, scroll: ui.s.map.scroll };
       return;
@@ -28720,7 +28775,7 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
     if (e2.pointerId !== pid) return;
     const [x2, y2] = at(e2);
     if ((uiDrag == null ? void 0 : uiDrag.act) === "scroll") {
-      ui.s.map.scroll = clamp3(uiDrag.scroll - (y2 - uiDrag.down), 0, Math.max(0, TOP + (levels.length - 1) * ROW + 120 - (1196 - 150)));
+      ui.s.map.scroll = clamp3(uiDrag.scroll - (y2 - uiDrag.down), 0, mapScrollMax());
       return;
     }
     if (uiDrag) {

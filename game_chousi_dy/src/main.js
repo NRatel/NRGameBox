@@ -2,11 +2,12 @@ import { cfg, applyConfig } from './config.js'
 import { save, settings, commit, commitSettings, wipeSave, hydrate, flushSoon, retryHydrate } from './save.js'
 import * as audio from './audio.js'
 import { createGame, view } from './scene.js'
-import { CanvasUI } from './uiCanvas.js'
+import { CanvasUI, MAPV } from './uiCanvas.js'
 
 const roundUrl = './ui/btn_round.png'
 const panelUrl = './ui/panel.png'
 const wideUrl = './ui/btn_wide.png'
+const plainUrl = './ui/btn_wide_plain.png'
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const img = {}, keep = []
 const C = 'assets/images/characters/', U = 'assets/images/ui/', B = 'assets/images/backgrounds/'
@@ -49,7 +50,7 @@ async function boot() {
   const tick = () => { done++; s.loading.pct = done / all }
   for (const c of CHARS) jobs.push(load(c, C + c + '.png', tick))
   for (const u of UIS) jobs.push(load(u, U + u + '.png', tick))
-  jobs.push(load('yarnball', 'assets/images/items/yarnball.png', tick), load('pin', 'assets/images/items/pin.png', tick), load('btn_round', roundUrl, tick), load('panel', panelUrl, tick), load('btn_wide', wideUrl, tick))
+  jobs.push(load('yarnball', 'assets/images/items/yarnball.png', tick), load('pin', 'assets/images/items/pin.png', tick), load('btn_round', roundUrl, tick), load('panel', panelUrl, tick), load('btn_wide', wideUrl, tick), load('btn_wide_plain', plainUrl, tick))
   for (const n of [1, 2, 3]) jobs.push(load('bg' + n, B + `bg${n}.jpg`, tick))
   all = jobs.length + audio.AUDIO_COUNT + 1
   jobs.push(audio.loadAudio(tick), fetchLevels().then(tick))
@@ -85,9 +86,9 @@ function only(name) {
 }
 async function wipe(fn) {
   if (busy) return
-  busy = true; ui.s.wipe = 'in'
+  busy = true; ui.s.wipe = 'in'; ui.s.wipeT = performance.now()
   await wait(settings.calm ? 20 : 270)
-  try { await fn() } finally { ui.s.wipe = 'out'; busy = false; setTimeout(() => { if (!busy) ui.s.wipe = '' }, 380) }
+  try { await fn() } finally { ui.s.wipe = 'out'; ui.s.wipeT = performance.now(); busy = false; setTimeout(() => { if (!busy) ui.s.wipe = '' }, 380) }
 }
 const cleared = id => !!save.cleared[id]
 const index = id => levels.findIndex(l => l.id === id)
@@ -98,6 +99,8 @@ function showTitle() {
   hangRope()
 }
 const ROW = 204, TOP = 110, PX = 150
+// 进度列表总高与最大滚动量：与原作 #mapView 内容区高度（clientHeight = 1032）一致
+const mapScrollMax = () => Math.max(0, TOP + Math.max(0, levels.length - 1) * ROW + 120 - MAPV.innerH)
 function showMap() {
   only('map'); audio.music('play')
   const m = ui.s.map
@@ -114,7 +117,7 @@ function showMap() {
   m.done = levels.filter(l => cleared(l.id)).length
   m.length = save.length
   m.canReset = !!m.done || !!save.length
-  m.scroll = clamp(TOP + at * ROW - (1196 - 150) / 2, 0, Math.max(0, TOP + (levels.length - 1) * ROW + 120 - (1196 - 150)))
+  m.scroll = clamp(TOP + at * ROW - MAPV.innerH / 2, 0, mapScrollMax())
 }
 
 // ---------- 关卡流程 ----------
@@ -297,7 +300,8 @@ addEventListener('pointerdown', e => {
   const [x, y] = at(e)
   const h = ui.hit(x, y)
   if (h) { pid = e.pointerId; uiDrag = { act: h.act, x, y, down: y, scroll: 0 }; return }
-  if (screen === 'map') { pid = e.pointerId; uiDrag = { act: 'scroll', x, y, down: y, scroll: ui.s.map.scroll }; return }
+  // 只有落在列表视口内的拖动才滚动（原作滚动发生在 #mapView 内）
+  if (screen === 'map' && y >= MAPV.top && y <= MAPV.bottom) { pid = e.pointerId; uiDrag = { act: 'scroll', x, y, down: y, scroll: ui.s.map.scroll }; return }
   if (screen !== PLAYSCR) return
   pid = e.pointerId; scene.down(x, y)
 }, true)
@@ -305,7 +309,7 @@ addEventListener('pointermove', e => {
   if (e.pointerId !== pid) return
   const [x, y] = at(e)
   if (uiDrag?.act === 'scroll') {
-    ui.s.map.scroll = clamp(uiDrag.scroll - (y - uiDrag.down), 0, Math.max(0, TOP + (levels.length - 1) * ROW + 120 - (1196 - 150)))
+    ui.s.map.scroll = clamp(uiDrag.scroll - (y - uiDrag.down), 0, mapScrollMax())
     return
   }
   // 在按钮上按下后滑动/拖拽离开视为取消，不误触发
