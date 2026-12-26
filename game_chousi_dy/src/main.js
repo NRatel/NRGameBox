@@ -280,8 +280,15 @@ let ropeT = 0
 function hangRope() { clearInterval(ropeT); ropeT = setInterval(() => { if (screen === 'title') ui.s.title.t = performance.now() }, 100) }
 function suspendTitleRope() { clearInterval(ropeT); ropeT = 0 }
 
-// ---------- 指针（画布坐标 720x1280） ----------
-const at = e => [e.clientX * view.dpr / view.scale - view.ox, e.clientY * view.dpr / view.scale - view.oy]
+// ---------- 指针（统一换算到 720×1280 设计坐标） ----------
+// 触控/指针统一按标准 clientX/Y 扣除上屏画布 getBoundingClientRect() 偏移后归一化，
+// 再还原为设计坐标（与 scene.js 的等比居中变换严格互逆，DPR、视口变化都一致）。
+const at = e => {
+  const display = document.getElementById('display'), r = display.getBoundingClientRect()
+  const px = r.width > 0 ? (e.clientX - r.left) * display.width / r.width : 0
+  const py = r.height > 0 ? (e.clientY - r.top) * display.height / r.height : 0
+  return [(px - view.dx) / view.scale, (py - view.dy) / view.scale]
+}
 const SLOP = 40
 let pid = null, uiDrag = null
 addEventListener('pointerdown', e => {

@@ -5,19 +5,28 @@ import { cfg } from './config.js'
 import { settings } from './save.js'
 import * as audio from './audio.js'
 
-// 视口自适应：上屏画布跟随视口像素，玩法与 UI 统一按 720×1280（9:16）等比居中，
-// 背景与地板延展铺满整个视口，任何方向都不拉伸。
-export const view = { dpr: 1, scale: 1, cw: W, ch: H, vw: W, vh: H, ox: 0, oy: 0 }
-let active = null
+// 视口自适应：原作 720×1280（9:16）是唯一设计坐标系，也是离屏渲染的固定分辨率。
+// 上屏画布铺满宿主视口（黑底），把整幅 9:16 画面按 scale = min(cw/720, ch/1280)
+// 等比缩放后水平、垂直居中绘制，绝不拉伸、不裁切、不超出屏幕：
+//   - 长屏（如 9:18）：左右贴边，上下留黑边；
+//   - 宽屏（如 9:10）：上下贴边，左右留黑边；
+//   - 恰好 9:16：铺满全屏。
+// dx / dy 是 9:16 画面在上屏画布里的设备像素偏移，黑边由画布黑底自然形成。
+export const view = { dpr: 1, scale: 1, cw: W, ch: H, dx: 0, dy: 0 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 
 function layout() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  const w = Math.max(1, window.innerWidth || W), h = Math.max(1, window.innerHeight || H)
+  const dpr = clamp(window.devicePixelRatio || 1, 1, 2)
+  const display = document.getElementById('display')
+  const rect = display?.getBoundingClientRect?.()
+  const w = Math.max(1, rect?.width || window.innerWidth || W)
+  const h = Math.max(1, rect?.height || window.innerHeight || H)
   const cw = Math.max(1, Math.round(w * dpr)), ch = Math.max(1, Math.round(h * dpr))
-  const scale = Math.max(0.05, Math.min(cw / W, ch / H))
-  const vw = Math.max(W, Math.ceil(cw / scale)), vh = Math.max(H, Math.ceil(ch / scale))
-  return { dpr, cw, ch, scale, vw, vh, ox: (vw - W) / 2, oy: (vh - H) / 2 }
+  const scale = Math.max(0.01, Math.min(cw / W, ch / H))
+  // 贴边方向偏移为 0；另一方向按剩余空间对半分（取整误差 ≤ 1 设备像素）
+  const dx = Math.max(0, Math.round((cw - W * scale) / 2))
+  const dy = Math.max(0, Math.round((ch - H * scale) / 2))
+  return { dpr, cw, ch, scale, dx, dy }
 }
 
 export function applyCanvasSize() {
@@ -28,15 +37,8 @@ export function applyCanvasSize() {
   return changed
 }
 
-export function relayout() {
-  const changed = applyCanvasSize()
-  if (!changed || !active) return changed
-  const { game, scene } = active
-  game.scale.resize(view.vw, view.vh)
-  game.canvas.width = view.vw; game.canvas.height = view.vh
-  scene.resize()
-  return true
-}
+// 离屏渲染画布固定 720×1280，视口变化只需重算上屏画布的缩放比例与居中偏移
+export function relayout() { return applyCanvasSize() }
 
 const LAG = 2
 // 图片宽度相对半径的倍数；anchor 是主体中心在图中的高度
@@ -61,7 +63,7 @@ class Pool {
 export class Play extends Phaser.Scene {
   constructor(images, on) { super('play'); this.images = images; this.on = on; this.mode = 'idle' }
   create() {
-    const cam = this.cameras.main; cam.setZoom(1); cam.setViewport(0, 0, view.vw, view.vh); cam.setScroll(-view.ox, -view.oy); this.cx = cam.scrollX; this.cy = cam.scrollY
+    const cam = this.cameras.main; cam.setZoom(1); cam.setViewport(0, 0, W, H); cam.setScroll(0, 0); this.cx = 0; this.cy = 0
     for (const k in this.images) if (this.images[k]?.naturalWidth && !this.textures.exists(k)) this.textures.addImage(k, this.images[k])
     buildTextures(this.textures, this.images)
     this.pShadow = new Pool(this, 3); this.pCell = new Pool(this, 10); this.pBase = new Pool(this, 11); this.pVee = new Pool(this, 12)
@@ -70,7 +72,7 @@ export class Play extends Phaser.Scene {
     this.lint = this.add.particles(0, 0, 'lint_red', { lifespan: { min: 380, max: 720 }, speed: { min: 50, max: 190 }, gravityY: 420, scale: { start: 0.55, end: 0.15 }, rotate: { min: 0, max: 360 }, emitting: false }).setDepth(26)
     this.dust = this.add.particles(0, 0, 'dust', { lifespan: { min: 260, max: 520 }, speedX: { min: -170, max: 170 }, speedY: { min: -90, max: -10 }, scale: { start: 0.55, end: 0 }, alpha: { start: 0.9, end: 0 }, emitting: false }).setDepth(25)
     this.burst = this.add.image(0, 0, 'burst').setDepth(27).setVisible(false)
-    this.bgView = this.add.image(-view.ox, -view.oy, 'bg0').setOrigin(0, 0).setDepth(-100)
+    this.bgView = this.add.image(0, 0, 'bg0').setOrigin(0, 0).setDepth(-100)
     this.floorView = this.add.graphics().setDepth(-90)
     this.paintBackdrop(0, false)
     this.acc = 0; this.ready = true; this.on('ready')
@@ -78,21 +80,22 @@ export class Play extends Phaser.Scene {
   paintBackdrop(n, live) {
     const key = 'bg' + n; if (!this.textures.exists(key)) return
     if (this.bgView.texture.key !== key) this.bgView.setTexture(key)
-    const im = this.bgView, k = Math.max(view.vw / im.width, view.vh / im.height)
-    im.setPosition(-view.ox, -view.oy).setScale(k)
+    // 背景（1008×1792，同为 9:16）等比铺满 720×1280 舞台；铺满多层背景时居中
+    const im = this.bgView, k = Math.max(W / im.width, H / im.height)
+    im.setScale(k)
+    im.setPosition(-(im.displayWidth - W) / 2, -(im.displayHeight - H) / 2)
     this.floorView.clear()
     if (live) {
-      this.floorView.fillStyle(0x280820, 0.2).fillRect(-view.ox, FLOOR, view.vw, view.vh - FLOOR)
+      this.floorView.fillStyle(0x280820, 0.2).fillRect(0, FLOOR, W, H - FLOOR)
       this.floorView.fillStyle(0xfbf0d9, 0.75)
-      for (let x = -view.ox; x < view.vw - view.ox; x += 44) this.floorView.fillRect(x, FLOOR + 16, 24, 6)
+      for (let x = 0; x < W; x += 44) this.floorView.fillRect(x, FLOOR + 16, 24, 6)
     }
   }
   resize() {
     const cam = this.cameras.main
-    cam.setViewport(0, 0, view.vw, view.vh)
-    cam.setScroll(-view.ox, -view.oy)
-    this.cx = cam.scrollX; this.cy = cam.scrollY
-    if (this.bgView) this.paintBackdrop(this.bgView.texture.key.slice(2) | 0, (this.floorView.commandBuffer?.length || 0) > 0)
+    cam.setViewport(0, 0, W, H)
+    cam.setScroll(0, 0)
+    this.cx = 0; this.cy = 0
   }
   // ---------- 关卡 ----------
   open(level, { retried = false } = {}) {
@@ -325,24 +328,21 @@ export function createGame(images, on, ui) {
   applyCanvasSize()
   const display = document.getElementById('display')
   const scene = new Play(images, on)
-  const game = new Phaser.Game({ type: Phaser.CANVAS, width: view.vw, height: view.vh, zoom: 1, transparent: true, banner: false, audio: { noAudio: true }, input: { mouse: false, touch: false, keyboard: false }, render: { pixelArt: false, roundPixels: false, antialias: true, antialiasGL: true, powerPreference: 'high-performance' }, scale: { mode: Phaser.Scale.NONE }, scene })
-  // Phaser 在离屏画布渲染，容器内只有 #display 这一块上屏画布
+  const game = new Phaser.Game({ type: Phaser.CANVAS, width: W, height: H, zoom: 1, transparent: true, banner: false, audio: { noAudio: true }, input: { mouse: false, touch: false, keyboard: false }, render: { pixelArt: false, roundPixels: false, antialias: true, antialiasGL: true, powerPreference: 'high-performance' }, scale: { mode: Phaser.Scale.NONE }, scene })
+  // Phaser 在固定 720×1280 的离屏画布渲染；上屏只有 #display 这一块画布。
+  // 每帧把整幅 9:16 画面等比缩放后居中贴到上屏画布，剩余区域保持黑底（黑边）。
   game.canvas.remove?.()
   const out = display.getContext('2d')
-  active = { game, scene }
-  const sync = () => relayout()
-  addEventListener('resize', sync)
-  game.events.on('prerender', sync)
+  addEventListener('resize', applyCanvasSize)
   game.events.on('postrender', () => {
-    if (sync()) return
-    out.setTransform(view.scale, 0, 0, view.scale, 0, 0)
-    out.clearRect(0, 0, view.vw, view.vh)
+    applyCanvasSize()
+    out.setTransform(1, 0, 0, 1, 0, 0)
+    out.fillStyle = '#000'
+    out.fillRect(0, 0, view.cw, view.ch)
+    out.setTransform(view.scale, 0, 0, view.scale, view.dx, view.dy)
     out.drawImage(game.canvas, 0, 0)
     if (ui) {
-      out.save()
-      out.translate(view.ox, view.oy)
       ui.draw(out, performance.now())
-      out.restore()
       const s = ui.s
       if (scene.bgView) scene.paintBackdrop(s.screen === 'play' ? s.hud.bg : 0, s.screen === 'play')
     }

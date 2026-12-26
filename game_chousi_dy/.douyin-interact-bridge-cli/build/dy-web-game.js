@@ -26852,16 +26852,20 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
     }
     tm.addCanvas(key, c2);
   }
-  var view = { dpr: 1, scale: 1, cw: W, ch: H, vw: W, vh: H, ox: 0, oy: 0 };
-  var active = null;
+  var view = { dpr: 1, scale: 1, cw: W, ch: H, dx: 0, dy: 0 };
   var clamp = (v2, a2, b2) => Math.max(a2, Math.min(b2, v2));
   function layout() {
-    const dpr = Math.min(__douyinInteractBridgeWin.window.devicePixelRatio || 1, 2);
-    const w2 = Math.max(1, __douyinInteractBridgeWin.window.innerWidth || W), h2 = Math.max(1, __douyinInteractBridgeWin.window.innerHeight || H);
+    var _a2;
+    const dpr = clamp(__douyinInteractBridgeWin.window.devicePixelRatio || 1, 1, 2);
+    const display = __douyinInteractBridgeWin.document.getElementById("display");
+    const rect = (_a2 = display == null ? void 0 : display.getBoundingClientRect) == null ? void 0 : _a2.call(display);
+    const w2 = Math.max(1, (rect == null ? void 0 : rect.width) || __douyinInteractBridgeWin.window.innerWidth || W);
+    const h2 = Math.max(1, (rect == null ? void 0 : rect.height) || __douyinInteractBridgeWin.window.innerHeight || H);
     const cw = Math.max(1, Math.round(w2 * dpr)), ch = Math.max(1, Math.round(h2 * dpr));
-    const scale = Math.max(0.05, Math.min(cw / W, ch / H));
-    const vw = Math.max(W, Math.ceil(cw / scale)), vh = Math.max(H, Math.ceil(ch / scale));
-    return { dpr, cw, ch, scale, vw, vh, ox: (vw - W) / 2, oy: (vh - H) / 2 };
+    const scale = Math.max(0.01, Math.min(cw / W, ch / H));
+    const dx = Math.max(0, Math.round((cw - W * scale) / 2));
+    const dy2 = Math.max(0, Math.round((ch - H * scale) / 2));
+    return { dpr, cw, ch, scale, dx, dy: dy2 };
   }
   function applyCanvasSize() {
     const next = layout(), display = __douyinInteractBridgeWin.document.getElementById("display");
@@ -26875,16 +26879,6 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
       changed = true;
     }
     return changed;
-  }
-  function relayout() {
-    const changed = applyCanvasSize();
-    if (!changed || !active) return changed;
-    const { game: game2, scene: scene2 } = active;
-    game2.scale.resize(view.vw, view.vh);
-    game2.canvas.width = view.vw;
-    game2.canvas.height = view.vh;
-    scene2.resize();
-    return true;
   }
   var LAG = 2;
   var LOOK = {
@@ -26942,10 +26936,10 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
       var _a2;
       const cam = this.cameras.main;
       cam.setZoom(1);
-      cam.setViewport(0, 0, view.vw, view.vh);
-      cam.setScroll(-view.ox, -view.oy);
-      this.cx = cam.scrollX;
-      this.cy = cam.scrollY;
+      cam.setViewport(0, 0, W, H);
+      cam.setScroll(0, 0);
+      this.cx = 0;
+      this.cy = 0;
       for (const k2 in this.images) if (((_a2 = this.images[k2]) == null ? void 0 : _a2.naturalWidth) && !this.textures.exists(k2)) this.textures.addImage(k2, this.images[k2]);
       buildTextures(this.textures, this.images);
       this.pShadow = new Pool(this, 3);
@@ -26965,7 +26959,7 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
       this.lint = this.add.particles(0, 0, "lint_red", { lifespan: { min: 380, max: 720 }, speed: { min: 50, max: 190 }, gravityY: 420, scale: { start: 0.55, end: 0.15 }, rotate: { min: 0, max: 360 }, emitting: false }).setDepth(26);
       this.dust = this.add.particles(0, 0, "dust", { lifespan: { min: 260, max: 520 }, speedX: { min: -170, max: 170 }, speedY: { min: -90, max: -10 }, scale: { start: 0.55, end: 0 }, alpha: { start: 0.9, end: 0 }, emitting: false }).setDepth(25);
       this.burst = this.add.image(0, 0, "burst").setDepth(27).setVisible(false);
-      this.bgView = this.add.image(-view.ox, -view.oy, "bg0").setOrigin(0, 0).setDepth(-100);
+      this.bgView = this.add.image(0, 0, "bg0").setOrigin(0, 0).setDepth(-100);
       this.floorView = this.add.graphics().setDepth(-90);
       this.paintBackdrop(0, false);
       this.acc = 0;
@@ -26976,23 +26970,22 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
       const key = "bg" + n2;
       if (!this.textures.exists(key)) return;
       if (this.bgView.texture.key !== key) this.bgView.setTexture(key);
-      const im = this.bgView, k2 = Math.max(view.vw / im.width, view.vh / im.height);
-      im.setPosition(-view.ox, -view.oy).setScale(k2);
+      const im = this.bgView, k2 = Math.max(W / im.width, H / im.height);
+      im.setScale(k2);
+      im.setPosition(-(im.displayWidth - W) / 2, -(im.displayHeight - H) / 2);
       this.floorView.clear();
       if (live) {
-        this.floorView.fillStyle(2623520, 0.2).fillRect(-view.ox, FLOOR, view.vw, view.vh - FLOOR);
+        this.floorView.fillStyle(2623520, 0.2).fillRect(0, FLOOR, W, H - FLOOR);
         this.floorView.fillStyle(16511193, 0.75);
-        for (let x2 = -view.ox; x2 < view.vw - view.ox; x2 += 44) this.floorView.fillRect(x2, FLOOR + 16, 24, 6);
+        for (let x2 = 0; x2 < W; x2 += 44) this.floorView.fillRect(x2, FLOOR + 16, 24, 6);
       }
     }
     resize() {
-      var _a2;
       const cam = this.cameras.main;
-      cam.setViewport(0, 0, view.vw, view.vh);
-      cam.setScroll(-view.ox, -view.oy);
-      this.cx = cam.scrollX;
-      this.cy = cam.scrollY;
-      if (this.bgView) this.paintBackdrop(this.bgView.texture.key.slice(2) | 0, (((_a2 = this.floorView.commandBuffer) == null ? void 0 : _a2.length) || 0) > 0);
+      cam.setViewport(0, 0, W, H);
+      cam.setScroll(0, 0);
+      this.cx = 0;
+      this.cy = 0;
     }
     // ---------- 关卡 ----------
     open(level, { retried = false } = {}) {
@@ -27608,23 +27601,19 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
     applyCanvasSize();
     const display = __douyinInteractBridgeWin.document.getElementById("display");
     const scene2 = new Play(images, on);
-    const game2 = new w({ type: h, width: view.vw, height: view.vh, zoom: 1, transparent: true, banner: false, audio: { noAudio: true }, input: { mouse: false, touch: false, keyboard: false }, render: { pixelArt: false, roundPixels: false, antialias: true, antialiasGL: true, powerPreference: "high-performance" }, scale: { mode: D.NONE }, scene: scene2 });
+    const game2 = new w({ type: h, width: W, height: H, zoom: 1, transparent: true, banner: false, audio: { noAudio: true }, input: { mouse: false, touch: false, keyboard: false }, render: { pixelArt: false, roundPixels: false, antialias: true, antialiasGL: true, powerPreference: "high-performance" }, scale: { mode: D.NONE }, scene: scene2 });
     (_b = (_a2 = game2.canvas).remove) == null ? void 0 : _b.call(_a2);
     const out = display.getContext("2d");
-    active = { game: game2, scene: scene2 };
-    const sync = () => relayout();
-    (0, __douyinInteractBridgeWin.addEventListener)("resize", sync);
-    game2.events.on("prerender", sync);
+    (0, __douyinInteractBridgeWin.addEventListener)("resize", applyCanvasSize);
     game2.events.on("postrender", () => {
-      if (sync()) return;
-      out.setTransform(view.scale, 0, 0, view.scale, 0, 0);
-      out.clearRect(0, 0, view.vw, view.vh);
+      applyCanvasSize();
+      out.setTransform(1, 0, 0, 1, 0, 0);
+      out.fillStyle = "#000";
+      out.fillRect(0, 0, view.cw, view.ch);
+      out.setTransform(view.scale, 0, 0, view.scale, view.dx, view.dy);
       out.drawImage(game2.canvas, 0, 0);
       if (ui2) {
-        out.save();
-        out.translate(view.ox, view.oy);
         ui2.draw(out, __douyinInteractBridgeWin.performance.now());
-        out.restore();
         const s2 = ui2.s;
         if (scene2.bgView) scene2.paintBackdrop(s2.screen === "play" ? s2.hud.bg : 0, s2.screen === "play");
       }
@@ -28699,7 +28688,12 @@ var __douyinInteractBridgeRun = function (__douyinInteractBridgeWin) {
     (0, __douyinInteractBridgeWin.clearInterval)(ropeT);
     ropeT = 0;
   }
-  var at = (e2) => [e2.clientX * view.dpr / view.scale - view.ox, e2.clientY * view.dpr / view.scale - view.oy];
+  var at = (e2) => {
+    const display = __douyinInteractBridgeWin.document.getElementById("display"), r2 = display.getBoundingClientRect();
+    const px = r2.width > 0 ? (e2.clientX - r2.left) * display.width / r2.width : 0;
+    const py = r2.height > 0 ? (e2.clientY - r2.top) * display.height / r2.height : 0;
+    return [(px - view.dx) / view.scale, (py - view.dy) / view.scale];
+  };
   var SLOP = 40;
   var pid = null;
   var uiDrag = null;
